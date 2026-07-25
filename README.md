@@ -47,4 +47,4 @@ npm run lint
 
 - `app/`：页面和 OpenRouter API
 - `tests/`：构建后服务端渲染测试
-- `worker/`、`build/`：本地开发服务器与构建集成
+- `worker/`：本地 API 运行入口
