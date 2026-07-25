@@ -21,11 +21,19 @@ Tokenomics 的 AI Factory 经济测算应用。
 
 ## 本地运行
 
-需要 Node.js `>=22.13.0`。
+需要 Node.js `>=22.13.0`，不需要 Cloudflare 账户。
+
+在 Finder 中打开本目录，双击 `start-local.command`。首次启动会自动安装本地依赖，准备完成后浏览器会自动打开：
+
+<http://localhost:4173>
+
+关闭启动脚本的终端窗口即可停止服务。`node_modules`、构建结果和运行日志均已被 Git 忽略，不会提交到仓库。
+
+也可以在终端手动启动：
 
 ```bash
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 4173
 ```
 
 ## 验证
@@ -39,5 +47,4 @@ npm run lint
 
 - `app/`：页面和 OpenRouter API
 - `tests/`：构建后服务端渲染测试
-- `.openai/hosting.json`：Sites 托管配置
-- `worker/`、`build/`：Cloudflare Worker 与构建集成
+- `worker/`、`build/`：本地开发服务器与构建集成
