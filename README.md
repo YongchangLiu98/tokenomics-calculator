@@ -2,6 +2,12 @@
 
 Tokenomics 的 AI Factory 经济测算应用。
 
+## 在线使用
+
+[打开网页版 Calculator](https://yongchangliu98.github.io/tokenomics/)
+
+网页由 GitHub Pages 托管。模型目录和过去 30 天加权价格会在浏览器中直接读取 OpenRouter，无需服务器、Cloudflare 账户或 API 密钥。
+
 它把实时模型价格、推理吞吐、GPU 数量、利用率和基础设施成本组合起来，计算：
 
 - 月度与年度收入
@@ -21,7 +27,7 @@ Tokenomics 的 AI Factory 经济测算应用。
 
 ## 本地运行
 
-需要 Node.js `>=22.13.0`，不需要 Cloudflare 账户。
+需要 Node.js `>=22.13.0`。
 
 在 Finder 中打开本目录，双击 `start-local.command`。首次启动会自动安装本地依赖，准备完成后浏览器会自动打开：
 
@@ -47,4 +53,4 @@ npm run lint
 
 - `app/`：页面和 OpenRouter API
 - `tests/`：构建后服务端渲染测试
-- `worker/`：本地 API 运行入口
+- `app/`：静态页面与实时价格读取逻辑

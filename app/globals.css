@@ -11,6 +11,8 @@
   --green:#76b900;
   --lime:#b6ff55;
   --orange:#ff7043;
+  --font-geist-sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  --font-geist-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
 }
 * { box-sizing:border-box; }
 html { background:var(--paper); color-scheme:dark; }

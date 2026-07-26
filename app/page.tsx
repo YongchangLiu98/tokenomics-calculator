@@ -20,7 +20,27 @@ type WeightedPricing = {
   updatedAt: string;
 };
 
+type RawOpenRouterModel = {
+  id: string;
+  name?: string;
+  context_length?: number;
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    input_cache_read?: string;
+  };
+};
+
+type EffectivePricing = {
+  weightedInputPrice?: number;
+  weightedOutputPrice?: number;
+  weightedCacheHitRate?: number;
+  providerSummaries?: unknown[];
+};
+
 type CostKey = "infrastructure" | "dataCenter" | "power" | "operations" | "financing";
+
+const OPENROUTER_API = "https://openrouter.ai/api";
 
 const COST_ITEMS: Array<{ key: CostKey; label: string; hint: string }> = [
   { key: "infrastructure", label: "基础设施成本", hint: "服务器、机架、折旧与基础设施间接费用" },
@@ -33,6 +53,74 @@ const COST_ITEMS: Array<{ key: CostKey; label: string; hint: string }> = [
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+function hasWeightedData(data: EffectivePricing | null): data is EffectivePricing & {
+  weightedInputPrice: number;
+  weightedOutputPrice: number;
+  providerSummaries: unknown[];
+} {
+  return Boolean(
+    data &&
+    Number.isFinite(data.weightedInputPrice) &&
+    Number.isFinite(data.weightedOutputPrice) &&
+    data.providerSummaries?.length,
+  );
+}
+
+async function fetchEffectivePricing(modelId: string): Promise<EffectivePricing | null> {
+  const url = new URL(`${OPENROUTER_API}/frontend/v1/stats/effective-pricing`);
+  url.searchParams.set("permaslug", modelId);
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) return null;
+  const payload = await response.json() as { data?: EffectivePricing };
+  return payload.data ?? null;
+}
+
+async function fetchWeightedPricing(modelId: string): Promise<WeightedPricing> {
+  let data = await fetchEffectivePricing(modelId);
+
+  if (!hasWeightedData(data)) {
+    const modelPath = modelId.split("/").map(encodeURIComponent).join("/");
+    const endpointsResponse = await fetch(
+      `${OPENROUTER_API}/v1/models/${modelPath}/endpoints`,
+      { cache: "no-store" },
+    );
+
+    if (endpointsResponse.ok) {
+      const payload = await endpointsResponse.json() as {
+        data?: { endpoints?: Array<{ name?: string }> };
+      };
+      const candidates = Array.from(new Set(
+        (payload.data?.endpoints ?? [])
+          .map((endpoint) => endpoint.name?.split(" | ").at(-1)?.trim() ?? "")
+          .filter((candidate) => candidate.includes("/") && candidate !== modelId),
+      ));
+
+      for (const candidate of candidates.slice(0, 8)) {
+        const candidateData = await fetchEffectivePricing(candidate);
+        if (hasWeightedData(candidateData)) {
+          data = candidateData;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!hasWeightedData(data)) {
+    throw new Error("OpenRouter 当前未返回该模型的 Weighted Average 统计");
+  }
+
+  return {
+    inputPrice: data.weightedInputPrice,
+    outputPrice: data.weightedOutputPrice,
+    cacheHitRate: Number.isFinite(data.weightedCacheHitRate)
+      ? data.weightedCacheHitRate! * 100
+      : null,
+    providerCount: data.providerSummaries.length,
+    windowDays: 30,
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 function MetricCard({ label, value, hint, accent, wide }: { label: string; value: string; hint: string; accent?: boolean; wide?: boolean }) {
   return (
@@ -99,12 +187,26 @@ export default function Home() {
     setPriceLoading(true);
     setPriceError("");
     try {
-      const response = await fetch("/api/openrouter/models", { cache: "no-store" });
+      const response = await fetch(`${OPENROUTER_API}/v1/models`, { cache: "no-store" });
       if (!response.ok) throw new Error("价格服务暂时不可用");
-      const payload = await response.json();
-      setModels(payload.models);
-      setPriceUpdated(payload.updatedAt);
-      setSelectedModelId((current) => current || payload.models.find((item: OpenRouterModel) => item.id === "z-ai/glm-5.2")?.id || payload.models.find((item: OpenRouterModel) => `${item.id} ${item.name}`.toLowerCase().includes("glm 5.2"))?.id || payload.models[0]?.id || "");
+      const payload = await response.json() as { data?: RawOpenRouterModel[] };
+      const nextModels = (payload.data ?? [])
+        .filter((model) => Number(model.pricing?.prompt) >= 0 && Number(model.pricing?.completion) >= 0)
+        .map((model) => ({
+          id: model.id,
+          name: model.name || model.id,
+          inputPrice: Number(model.pricing?.prompt || 0) * 1_000_000,
+          outputPrice: Number(model.pricing?.completion || 0) * 1_000_000,
+          cacheReadPrice: model.pricing?.input_cache_read
+            ? Number(model.pricing.input_cache_read) * 1_000_000
+            : null,
+          contextLength: model.context_length || 0,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const updatedAt = new Date().toISOString();
+      setModels(nextModels);
+      setPriceUpdated(updatedAt);
+      setSelectedModelId((current) => current || nextModels.find((item) => item.id === "z-ai/glm-5.2")?.id || nextModels.find((item) => `${item.id} ${item.name}`.toLowerCase().includes("glm 5.2"))?.id || nextModels[0]?.id || "");
     } catch (error) {
       setPriceError(error instanceof Error ? error.message : "无法读取价格");
     } finally {
@@ -118,9 +220,7 @@ export default function Home() {
     setPriceError("");
     setWeightedPricing(null);
     try {
-      const response = await fetch(`/api/openrouter/weighted?model=${encodeURIComponent(modelId)}`, { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Weighted Average 暂无数据");
+      const payload = await fetchWeightedPricing(modelId);
       setWeightedPricing(payload);
       setPriceUpdated(payload.updatedAt);
     } catch (error) {
