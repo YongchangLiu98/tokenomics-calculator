@@ -39,7 +39,7 @@ Tokenomics 的 AI Factory 经济测算应用。
 
 ```bash
 npm install
-npm run dev -- --host 127.0.0.1 --port 4173
+npm run dev -- --hostname 127.0.0.1 --port 4173
 ```
 
 ## 验证

@@ -20,7 +20,7 @@ if [[ ! -d node_modules ]]; then
 fi
 
 echo "正在启动 AI Factory Calculator：${LOCAL_URL}"
-npm run dev -- --host 127.0.0.1 --port "${LOCAL_PORT}" &
+npm run dev -- --hostname 127.0.0.1 --port "${LOCAL_PORT}" &
 SERVER_PID=$!
 
 cleanup() {
