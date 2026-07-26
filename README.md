@@ -2,11 +2,11 @@
 
 Tokenomics 的 AI Factory 经济测算应用。
 
-## 在线使用
+## 私人在线使用
 
-[打开网页版 Calculator](https://yongchangliu98.github.io/tokenomics/)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/YongchangLiu98/tokenomics?quickstart=1)
 
-网页由 GitHub Pages 托管。模型目录和过去 30 天加权价格会在浏览器中直接读取 OpenRouter，无需服务器、Cloudflare 账户或 API 密钥。
+点击按钮后，GitHub 会创建或恢复一个仅本人可访问的 Codespace。环境会自动安装依赖、启动 Calculator，并打开私人网页端口。模型目录和过去 30 天加权价格由浏览器直接读取 OpenRouter，无需 Cloudflare 账户或 API 密钥。
 
 它把实时模型价格、推理吞吐、GPU 数量、利用率和基础设施成本组合起来，计算：
 
@@ -51,6 +51,5 @@ npm run lint
 
 ## 目录
 
-- `app/`：页面和 OpenRouter API
-- `tests/`：构建后服务端渲染测试
 - `app/`：静态页面与实时价格读取逻辑
+- `tests/`：静态构建测试
