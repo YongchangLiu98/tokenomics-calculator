@@ -4,9 +4,9 @@ Tokenomics 的 AI Factory 经济测算应用。
 
 ## 在线使用
 
-[打开 GitHub Pages 版本](https://yongchangliu98.github.io/tokenomics/)
+[打开 GitHub Pages 版本](https://yongchangliu98.github.io/tokenomics-calculator/)
 
-每次相关改动合并到 `main` 后，GitHub Actions 会自动构建并发布。模型目录和过去 30 天加权价格由浏览器直接读取 OpenRouter，无需服务器或 API 密钥。
+每次改动合并到 `main` 后，GitHub Actions 会自动构建并发布。模型目录和过去 30 天加权价格由浏览器直接读取 OpenRouter，无需服务器或 API 密钥。
 
 它把实时模型价格、推理吞吐、GPU 数量、利用率和基础设施成本组合起来，计算：
 
