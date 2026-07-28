@@ -13,4 +13,10 @@ test("exports the AI Factory calculator as static HTML", async () => {
   assert.match(html, /LIVE ECONOMIC OUTPUT/);
   assert.match(html, /预计月收入/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
+
+  if (process.env.NEXT_PUBLIC_BASE_PATH === "/tokenomics") {
+    assert.match(html, /(?:href|src)="\/tokenomics\/_next\//);
+    assert.match(html, /href="\/tokenomics\/favicon\.svg"/);
+    assert.doesNotMatch(html, /(?:href|src)="\/_next\//);
+  }
 });
