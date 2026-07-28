@@ -41,6 +41,8 @@ type EffectivePricing = {
 type CostKey = "infrastructure" | "dataCenter" | "power" | "operations" | "financing";
 
 const OPENROUTER_API = "https://openrouter.ai/api";
+const ACCESS_HASH = process.env.NEXT_PUBLIC_ACCESS_HASH ?? "";
+const ACCESS_SESSION_KEY = "tokenomics-calculator-access";
 
 const COST_ITEMS: Array<{ key: CostKey; label: string; hint: string }> = [
   { key: "infrastructure", label: "基础设施成本", hint: "服务器、机架、折旧与基础设施间接费用" },
@@ -152,7 +154,78 @@ function Slider({ label, value, min, max, step = 1, unit, onChange }: {
   );
 }
 
+async function hashPassword(password: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function AccessGate({ onUnlock }: { onUnlock: () => void }) {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const submitPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setChecking(true);
+    setError("");
+
+    const candidateHash = await hashPassword(password);
+    if (candidateHash === ACCESS_HASH) {
+      window.sessionStorage.setItem(ACCESS_SESSION_KEY, "granted");
+      onUnlock();
+      return;
+    }
+
+    setChecking(false);
+    setError("密码不正确，请重试。");
+  };
+
+  return (
+    <main className="access-shell">
+      <section className="access-card" aria-labelledby="access-title">
+        <div className="brand access-brand"><span className="brand-mark">T8$</span><div><strong>Tokenomics</strong><small>AI FACTORY ECONOMICS</small></div></div>
+        <span className="access-eyebrow">PRIVATE ACCESS</span>
+        <h1 id="access-title">AI Factory Calculator</h1>
+        <p>输入访问密码以继续。验证结果仅在当前浏览器会话中保留。</p>
+        <form onSubmit={submitPassword}>
+          <label htmlFor="access-password">访问密码</label>
+          <input
+            id="access-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoFocus
+          />
+          {error ? <span className="access-error" role="alert">{error}</span> : null}
+          <button type="submit" disabled={!password || checking}>
+            {checking ? "验证中…" : "进入 Calculator"}
+          </button>
+        </form>
+        <small className="access-note">CLIENT-SIDE ACCESS GATE · NO API KEYS STORED</small>
+      </section>
+    </main>
+  );
+}
+
 export default function Home() {
+  const [accessGranted, setAccessGranted] = useState(!ACCESS_HASH);
+
+  useEffect(() => {
+    if (ACCESS_HASH && window.sessionStorage.getItem(ACCESS_SESSION_KEY) === "granted") {
+      const timeout = window.setTimeout(() => setAccessGranted(true), 0);
+      return () => window.clearTimeout(timeout);
+    }
+  }, []);
+
+  if (!accessGranted) {
+    return <AccessGate onUnlock={() => setAccessGranted(true)} />;
+  }
+
+  return <Calculator />;
+}
+
+function Calculator() {
   const [priceMode, setPriceMode] = useState<"market" | "manual">("market");
   const [models, setModels] = useState<OpenRouterModel[]>([]);
   const [modelQuery, setModelQuery] = useState("GLM 5.2");
