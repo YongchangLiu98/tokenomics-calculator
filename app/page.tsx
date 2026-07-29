@@ -154,6 +154,69 @@ function Slider({ label, value, min, max, step = 1, unit, onChange }: {
   );
 }
 
+function EditableNumberInput({
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const displayedValue = draft ?? (value === 0 ? "" : String(value));
+
+  const updateDraft = (nextDraft: string) => {
+    setDraft(nextDraft);
+    if (nextDraft === "") {
+      onChange(0);
+      return;
+    }
+
+    const nextValue = Number(nextDraft);
+    if (Number.isFinite(nextValue)) {
+      onChange(nextValue);
+    }
+  };
+
+  const finishEditing = () => {
+    if (displayedValue === "") {
+      onChange(0);
+      setDraft(null);
+      return;
+    }
+
+    const parsed = Number(displayedValue);
+    if (!Number.isFinite(parsed)) {
+      onChange(0);
+      setDraft(null);
+      return;
+    }
+
+    const clamped = Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min ?? Number.NEGATIVE_INFINITY, parsed));
+    onChange(clamped);
+    setDraft(null);
+  };
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={displayedValue}
+      placeholder="0"
+      onFocus={() => setDraft(displayedValue)}
+      onBlur={finishEditing}
+      onChange={(event) => updateDraft(event.target.value)}
+    />
+  );
+}
+
 async function hashPassword(password: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -401,9 +464,9 @@ function Calculator() {
             </div>
             {priceMode === "manual" ? (
               <div className="manual-price-grid">
-                <label>Input Cache Miss<input type="number" min="0" step="0.001" value={manualCacheMissPrice} onChange={(event) => setManualCacheMissPrice(Math.max(0, Number(event.target.value)))} /><small>USD / M tokens</small></label>
-                <label>Input Cache Hit<input type="number" min="0" step="0.001" value={manualCacheHitPrice} onChange={(event) => setManualCacheHitPrice(Math.max(0, Number(event.target.value)))} /><small>USD / M tokens</small></label>
-                <label>Output<input type="number" min="0" step="0.001" value={manualOutputPrice} onChange={(event) => setManualOutputPrice(Math.max(0, Number(event.target.value)))} /><small>USD / M tokens</small></label>
+                <label>Input Cache Miss<EditableNumberInput min={0} step={0.001} value={manualCacheMissPrice} onChange={setManualCacheMissPrice} /><small>USD / M tokens</small></label>
+                <label>Input Cache Hit<EditableNumberInput min={0} step={0.001} value={manualCacheHitPrice} onChange={setManualCacheHitPrice} /><small>USD / M tokens</small></label>
+                <label>Output<EditableNumberInput min={0} step={0.001} value={manualOutputPrice} onChange={setManualOutputPrice} /><small>USD / M tokens</small></label>
               </div>
             ) : priceError ? <p className="error">{priceError}。这不是 $0 定价；该模型目前无法用于收益计算，请稍后刷新、选择其他模型，或切换到手动假设售价。</p> : weightedLoading || !weightedPricing ? <p className="custom-notice"><span>正在查询</span> OpenRouter Effective Pricing 实时统计…</p> : (
               <div className="price-grid">
@@ -419,8 +482,8 @@ function Calculator() {
             <div className="panel-title"><span className="step">02</span><div><h2>推理性能</h2><p>填写与你的模型、负载与延迟目标一致的实测数据</p></div></div>
             <div className="inherited-model"><span>当前模型 · 继承自市场价格</span><strong>{selectedModel?.name || "正在读取模型"}</strong><small>{selectedModel?.id || "—"}</small><b>自定义实测</b></div>
             <div className="field-grid">
-              <label>GPU 数量<input type="number" min="1" max="1024" value={gpuCount} onChange={(event) => setGpuCount(Math.max(1, Number(event.target.value)))} /></label>
-              <label>自定义单卡吞吐量（tok/s）<input type="number" min="0" step="0.1" value={manualThroughput} onChange={(event) => setManualThroughput(Math.max(0, Number(event.target.value)))} /></label>
+              <label>GPU 数量<EditableNumberInput min={1} max={1024} value={gpuCount} onChange={setGpuCount} /></label>
+              <label>自定义单卡吞吐量（tok/s）<EditableNumberInput min={0} step={0.1} value={manualThroughput} onChange={setManualThroughput} /></label>
             </div>
             <div className="flow-card throughput-calculation">
               <div><span>单卡吞吐量</span><strong>{number.format(manualThroughput)}</strong><small>tok/s/GPU</small></div><b>×</b>
@@ -449,14 +512,14 @@ function Calculator() {
               <button className={costMode === "override" ? "active" : ""} onClick={() => setCostMode("override")}>直接覆写总成本</button>
             </div>
             <div className="field-grid cost-primary-inputs">
-              {costMode === "override" ? <label>折合总成本（USD / GPU·小时）<input type="number" min="0" step="0.01" value={overrideCostPerGpuHour} onChange={(event) => setOverrideCostPerGpuHour(Math.max(0, Number(event.target.value)))} /></label> : <label>分项成本合计（USD / GPU·小时）<input type="number" value={breakdownCostPerGpuHour.toFixed(2)} readOnly /></label>}
-              <label>设备报废周期（年）<input type="number" min="1" max="20" step="0.5" value={retirementYears} onChange={(event) => setRetirementYears(Math.min(20, Math.max(1, Number(event.target.value))))} /><small className="field-help">默认 5 年，用于从基础设施小时成本反推设备投资</small></label>
+              {costMode === "override" ? <label>折合总成本（USD / GPU·小时）<EditableNumberInput min={0} step={0.01} value={overrideCostPerGpuHour} onChange={setOverrideCostPerGpuHour} /></label> : <label>分项成本合计（USD / GPU·小时）<input type="number" value={breakdownCostPerGpuHour.toFixed(2)} readOnly /></label>}
+              <label>设备报废周期（年）<EditableNumberInput min={1} max={20} step={0.5} value={retirementYears} onChange={setRetirementYears} /><small className="field-help">默认 5 年，用于从基础设施小时成本反推设备投资</small></label>
             </div>
             <div className="field-grid cost-grid">
               {COST_ITEMS.map((item) => (
                 <label className={`cost-field ${costMode === "override" ? "overridden" : ""}`} key={item.key}>
                   <span>{item.label}</span>
-                  {costMode === "override" ? <strong className="cost-dash">—</strong> : <input type="number" min="0" step="0.01" value={costs[item.key]} onChange={(event) => updateCost(item.key, Number(event.target.value))} />}
+                  {costMode === "override" ? <strong className="cost-dash">—</strong> : <EditableNumberInput min={0} step={0.01} value={costs[item.key]} onChange={(value) => updateCost(item.key, value)} />}
                   <small>{costMode === "override" ? "已由折合总成本覆盖" : item.hint}</small>
                 </label>
               ))}
