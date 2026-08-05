@@ -53,8 +53,10 @@ const COST_ITEMS: Array<{ key: CostKey; label: string; hint: string }> = [
 ];
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const moneyPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 
 function hasWeightedData(data: EffectivePricing | null): data is EffectivePricing & {
   weightedInputPrice: number;
@@ -289,6 +291,7 @@ export default function Home() {
 }
 
 function Calculator() {
+  const [businessMode, setBusinessMode] = useState<"llm" | "video">("llm");
   const [priceMode, setPriceMode] = useState<"market" | "manual">("market");
   const [models, setModels] = useState<OpenRouterModel[]>([]);
   const [modelQuery, setModelQuery] = useState("GLM 5.2");
@@ -433,16 +436,25 @@ function Calculator() {
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T8$</span><div><strong>Tokenomics</strong><small>AI FACTORY ECONOMICS</small></div></div>
         <div className="topbar-actions">
-          <span className="live-pill"><i /> LIVE DATA</span>
-          <a href="https://openrouter.ai/models" target="_blank" rel="noreferrer">OpenRouter ↗</a>
+          <span className="live-pill"><i /> {businessMode === "llm" ? "LIVE DATA" : "VIDEO SCENARIO"}</span>
+          <a href={businessMode === "llm" ? "https://openrouter.ai/models" : "https://nvlabs.github.io/Sana/Sol-Engine/H3/"} target="_blank" rel="noreferrer">{businessMode === "llm" ? "OpenRouter" : "Sol-H3"} ↗</a>
         </div>
       </header>
 
       <section className="hero">
-        <div><span className="eyebrow">TOKENOMICS CALCULATOR // LIVE</span><h1>Measure every token.<br /><em>Engineer the return.</em></h1></div>
-        <p>连接实时市场价格、推理吞吐与基础设施成本，把每张 GPU 的算力转化为可计算的收入、利润和盈亏平衡点。</p>
+        <div><span className="eyebrow">TOKENOMICS CALCULATOR // {businessMode === "llm" ? "LLM" : "VIDEO"}</span><h1>{businessMode === "llm" ? "Measure every token." : "Price every clip."}<br /><em>Engineer the return.</em></h1></div>
+        <p>{businessMode === "llm" ? "连接实时市场价格、推理吞吐与基础设施成本，把每张 GPU 的算力转化为可计算的收入、利润和盈亏平衡点。" : "把视频售价、端到端生成延迟、验收率与基础设施投入放进同一套模型，计算每条视频的成本、现金贡献与回本周期。"}</p>
       </section>
 
+      <section className="product-mode-bar" aria-label="业务模式选择">
+        <div><span>REVENUE MODEL</span><strong>选择收入计量方式</strong></div>
+        <div className="product-mode-switch" role="group" aria-label="收入模式">
+          <button className={businessMode === "llm" ? "active" : ""} onClick={() => setBusinessMode("llm")}><b>LLM</b><span>按 Token 收入</span></button>
+          <button className={businessMode === "video" ? "active" : ""} onClick={() => setBusinessMode("video")}><b>视频生成</b><span>按验收视频收入</span></button>
+        </div>
+      </section>
+
+      {businessMode === "video" ? <VideoCalculator /> : (
       <section className="workspace">
         <div className="control-column">
           <article className="panel">
@@ -566,8 +578,151 @@ function Calculator() {
           </div>
         </aside>
       </section>
+      )}
 
-      <footer><span>数据源：OpenRouter Effective Pricing（30 天 Weighted Average）· 推理性能由用户实测输入</span><span>{priceMode === "manual" ? "当前收益使用手动 Cache Hit / Miss 与 Output 售价假设。" : "输入 Weighted Average 已包含 OpenRouter 实际缓存效果，不再重复应用自定义缓存折扣。"}</span></footer>
+      <footer>{businessMode === "llm" ? <><span>数据源：OpenRouter Effective Pricing（30 天 Weighted Average）· 推理性能由用户实测输入</span><span>{priceMode === "manual" ? "当前收益使用手动 Cache Hit / Miss 与 Output 售价假设。" : "输入 Weighted Average 已包含 OpenRouter 实际缓存效果，不再重复应用自定义缓存折扣。"}</span></> : <><span>场景来源：MiniMax H3 Video Generation Tokenomics · Sol-H3 benchmark</span><span>默认口径：768p · 5s · 8×B300；所有经营参数均可调整。</span></>}</footer>
     </main>
+  );
+}
+
+type VideoEngine = "sglang" | "sol";
+
+const VIDEO_ENGINES: Record<VideoEngine, { name: string; latency: number; note: string }> = {
+  sglang: { name: "SGLang", latency: 19.04, note: "基准方案 · 19.04 秒/条" },
+  sol: { name: "Sol-Engine", latency: 6.883, note: "加速方案 · 6.883 秒/条" },
+};
+
+function VideoCalculator() {
+  const [engine, setEngine] = useState<VideoEngine>("sol");
+  const [latencies, setLatencies] = useState<Record<VideoEngine, number>>({
+    sglang: VIDEO_ENGINES.sglang.latency,
+    sol: VIDEO_ENGINES.sol.latency,
+  });
+  const [gpuCount, setGpuCount] = useState(8);
+  const [sellingPrice, setSellingPrice] = useState(0.4);
+  const [utilization, setUtilization] = useState(100);
+  const [acceptanceRate, setAcceptanceRate] = useState(100);
+  const [hoursPerMonth, setHoursPerMonth] = useState(730);
+  const [capex, setCapex] = useState(720_000);
+  const [depreciationYears, setDepreciationYears] = useState(5);
+  const [cashOpExPerGpuHour, setCashOpExPerGpuHour] = useState(1.29);
+
+  const latency = latencies[engine];
+  const clipsPerSystemHour = latency > 0 ? 3600 / latency : 0;
+  const generatedClipsMonth = clipsPerSystemHour * hoursPerMonth * utilization / 100;
+  const acceptedClipsMonth = generatedClipsMonth * acceptanceRate / 100;
+  const monthlyRevenue = acceptedClipsMonth * sellingPrice;
+  const revenuePerSystemHour = clipsPerSystemHour * acceptanceRate / 100 * sellingPrice;
+  const monthlyCashOpEx = cashOpExPerGpuHour * gpuCount * hoursPerMonth;
+  const monthlyDepreciation = depreciationYears > 0 ? capex / (depreciationYears * 12) : 0;
+  const monthlyAccountingCost = monthlyCashOpEx + monthlyDepreciation;
+  const monthlyAccountingProfit = monthlyRevenue - monthlyAccountingCost;
+  const accountingGrossMargin = monthlyRevenue > 0 ? monthlyAccountingProfit / monthlyRevenue * 100 : 0;
+  const monthlyCashContribution = monthlyRevenue - monthlyCashOpEx;
+  const paybackMonths = monthlyCashContribution > 0 ? capex / monthlyCashContribution : null;
+  const accountingCostPerClip = acceptedClipsMonth > 0 ? monthlyAccountingCost / acceptedClipsMonth : null;
+  const baselineSpeedup = latency > 0 ? VIDEO_ENGINES.sglang.latency / latency : 0;
+  const effectiveAcceptedClipsHour = clipsPerSystemHour * utilization / 100 * acceptanceRate / 100;
+
+  const selectEngine = (nextEngine: VideoEngine) => {
+    setEngine(nextEngine);
+  };
+
+  const updateLatency = (value: number) => {
+    setLatencies((current) => ({ ...current, [engine]: Math.max(0, value) }));
+  };
+
+  return (
+    <section className="workspace video-workspace">
+      <div className="control-column">
+        <article className="panel">
+          <div className="panel-title"><span className="step">01</span><div><h2>视频模型与收入</h2><p>按验收通过的视频条数确认收入</p></div></div>
+          <div className="inherited-model video-model-card"><span>视频生成模型</span><strong>MiniMax H3</strong><small>768p · 5 秒 · 文生视频场景</small><b>SCENARIO</b></div>
+          <div className="field-grid">
+            <label>销售价格（USD / 验收视频）<EditableNumberInput min={0} step={0.01} value={sellingPrice} onChange={setSellingPrice} /></label>
+            <label>输出规格<input value="768p · 5s" readOnly /></label>
+          </div>
+          <div className="price-grid video-price-grid">
+            <div><span>销售单价</span><strong>{moneyPrecise.format(sellingPrice)}</strong><small>/ accepted clip</small></div>
+            <div><span>计费单位</span><strong>1 条</strong><small>验收通过的视频</small></div>
+            <div><span>音视频规格</span><strong>768p</strong><small>5 秒输出</small></div>
+          </div>
+          <div className="source-line"><span className="status-dot" /><span>MiniMax H3 Tokenomics scenario</span><span>·</span><a href="https://nvlabs.github.io/Sana/Sol-Engine/H3/" target="_blank" rel="noreferrer">Sol-H3 benchmark ↗</a></div>
+        </article>
+
+        <article className="panel">
+          <div className="panel-title"><span className="step">02</span><div><h2>生成性能</h2><p>端到端延迟决定整套系统每小时可产出的视频条数</p></div></div>
+          <div className="mode-switch video-engine-switch" role="group" aria-label="视频推理引擎">
+            {(Object.keys(VIDEO_ENGINES) as VideoEngine[]).map((key) => (
+              <button key={key} className={engine === key ? "active" : ""} onClick={() => selectEngine(key)}>{VIDEO_ENGINES[key].name}<small>{VIDEO_ENGINES[key].note}</small></button>
+            ))}
+          </div>
+          <div className="field-grid">
+            <label>GPU 数量<EditableNumberInput min={1} max={1024} value={gpuCount} onChange={setGpuCount} /></label>
+            <label>端到端延迟（秒 / 条）<EditableNumberInput min={0.001} step={0.001} value={latency} onChange={updateLatency} /></label>
+          </div>
+          <div className="flow-card throughput-calculation">
+            <div><span>每小时秒数</span><strong>3,600</strong><small>seconds</small></div><b>÷</b>
+            <div><span>单条延迟</span><strong>{decimal.format(latency)}</strong><small>seconds / clip</small></div><b>=</b>
+            <div><span>系统每小时产能</span><strong>{number.format(clipsPerSystemHour)}</strong><small>clips / hour</small></div>
+          </div>
+          <div className="equation-card output-price-card">
+            <div><span>相对 SGLang 加速</span><strong>{baselineSpeedup.toFixed(2)}×</strong></div>
+            <p>SGLang 基准延迟 19.04 秒；当前 {VIDEO_ENGINES[engine].name} 延迟 {decimal.format(latency)} 秒。PDF 默认的 Sol-Engine 场景约为 2.77×。</p>
+          </div>
+          <div className="benchmark-meta"><span>8× NVIDIA B300 场景</span><span>公开 Sol-H3 页面：8×GB200</span><span>延迟可按实测覆盖</span></div>
+        </article>
+
+        <article className="panel assumptions video-assumptions">
+          <div className="panel-title"><span className="step">03</span><div><h2>经营假设</h2><p>利用率与验收率共同决定可计费视频数量</p></div></div>
+          <Slider label="系统利用率" value={utilization} min={0} max={100} unit="%" onChange={setUtilization} />
+          <Slider label="视频验收率" value={acceptanceRate} min={0} max={100} unit="%" onChange={setAcceptanceRate} />
+          <Slider label="每月运行时间" value={hoursPerMonth} min={1} max={744} unit=" h" onChange={setHoursPerMonth} />
+        </article>
+
+        <article className="panel cost-panel">
+          <div className="panel-title"><span className="step">04</span><div><h2>资本与现金成本</h2><p>折旧用于会计单位成本；现金回本不重复扣除 CapEx</p></div><strong className="cost-total">{money.format(monthlyAccountingCost)} <small>/ month accounting</small></strong></div>
+          <div className="field-grid video-cost-grid">
+            <label>All-in CapEx（USD）<EditableNumberInput min={0} step={1000} value={capex} onChange={setCapex} /><small className="field-help">默认 $720K，包含基础设施 overhead</small></label>
+            <label>折旧周期（年）<EditableNumberInput min={0.5} max={20} step={0.5} value={depreciationYears} onChange={setDepreciationYears} /></label>
+            <label>现金运营成本（USD / GPU·小时）<EditableNumberInput min={0} step={0.01} value={cashOpExPerGpuHour} onChange={setCashOpExPerGpuHour} /></label>
+            <label>硬件场景<input value={`${gpuCount}× NVIDIA B300`} readOnly /></label>
+          </div>
+          <div className="cost-equation"><span>预计月度现金运营支出</span><strong>{money.format(monthlyCashOpEx)}</strong><small>${cashOpExPerGpuHour.toFixed(2)} × {gpuCount} GPUs × {number.format(hoursPerMonth)} h；月折旧 {money.format(monthlyDepreciation)} 仅进入会计成本</small></div>
+        </article>
+      </div>
+
+      <aside className="results-column">
+        <div className="results-sticky">
+          <div className="result-heading"><span>LIVE VIDEO ECONOMIC OUTPUT</span><h2>Video Tokenomics</h2><p>Clips · Revenue · Cost · Payback</p></div>
+          <div className="hero-metric"><span>预计月收入</span><strong>{money.format(monthlyRevenue)}</strong><small>USD / MONTH · ACCEPTED CLIPS</small></div>
+          <div className={`profit-hero ${monthlyAccountingProfit < 0 ? "negative" : ""}`}>
+            <div><span>会计月度毛利润</span><strong>{money.format(monthlyAccountingProfit)}</strong></div>
+            <div className="profit-ratio"><span>会计毛利率</span><strong>{accountingGrossMargin.toFixed(1)}%</strong></div>
+            <small>月收入 {money.format(monthlyRevenue)} − 现金 OpEx {money.format(monthlyCashOpEx)} − 月折旧 {money.format(monthlyDepreciation)}</small>
+          </div>
+          <div className="metrics-grid">
+            <MetricCard label="系统每小时产能" value={`${number.format(clipsPerSystemHour)} 条`} hint={`${VIDEO_ENGINES[engine].name} · ${decimal.format(latency)} 秒/条`} />
+            <MetricCard label="系统小时收入" value={moneyPrecise.format(revenuePerSystemHour)} hint={`${moneyPrecise.format(sellingPrice)} × 产能 × ${acceptanceRate}% 验收率`} accent />
+            <MetricCard label="有效计费产能" value={`${number.format(effectiveAcceptedClipsHour)} 条/h`} hint={`${utilization}% 利用率 × ${acceptanceRate}% 验收率`} />
+            <MetricCard label="月验收视频" value={compact.format(acceptedClipsMonth)} hint={`生成 ${compact.format(generatedClipsMonth)} 条`} />
+          </div>
+          <div className="metrics-grid profit-grid">
+            <MetricCard label="会计单条成本" value={accountingCostPerClip === null ? "—" : moneyPrecise.format(accountingCostPerClip)} hint="现金 OpEx + 五年折旧 ÷ 验收视频" />
+            <MetricCard label="月度现金贡献" value={money.format(monthlyCashContribution)} hint={`收入 − 现金 OpEx ${money.format(monthlyCashOpEx)}`} accent={monthlyCashContribution > 0} />
+            <MetricCard label="相对 SGLang 加速" value={`${baselineSpeedup.toFixed(2)}×`} hint="19.04 秒 ÷ 当前端到端延迟" accent={baselineSpeedup > 1} />
+            <MetricCard label="会计月度成本" value={money.format(monthlyAccountingCost)} hint={`现金 ${money.format(monthlyCashOpEx)} + 折旧 ${money.format(monthlyDepreciation)}`} />
+            <MetricCard
+              label="现金回本周期"
+              value={paybackMonths === null ? "无法回本" : paybackMonths < 0.1 ? "< 0.1 个月" : `${paybackMonths.toFixed(1)} 个月`}
+              hint={paybackMonths === null ? "月度现金贡献需大于 0" : `${money.format(capex)} CapEx ÷ ${money.format(monthlyCashContribution)} 月度现金贡献`}
+              accent={paybackMonths !== null}
+              wide
+            />
+          </div>
+          <div className="formula-note"><span>视频生成计算口径</span><p>每小时产能 = 3,600 ÷ 单条端到端延迟；月验收视频 = 每小时产能 × 每月运行时间 × 利用率 × 验收率。会计单条成本包含现金运营成本与直线折旧；现金回本使用初始 CapEx ÷（月收入 − 月现金 OpEx），避免重复扣除 CapEx。</p></div>
+        </div>
+      </aside>
+    </section>
   );
 }
