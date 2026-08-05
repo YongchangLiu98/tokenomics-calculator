@@ -39,18 +39,54 @@ type EffectivePricing = {
 };
 
 type CostKey = "infrastructure" | "dataCenter" | "power" | "operations" | "financing";
+type CostProfileId = "gb300" | "gb200" | "custom";
+type CostMode = "breakdown" | "override";
+
+type SharedCostSettings = {
+  costProfile: CostProfileId;
+  costMode: CostMode;
+  overrideCostPerGpuHour: number;
+  costs: Record<CostKey, number>;
+  retirementYears: number;
+  onSelectProfile: (profile: CostProfileId) => void;
+  onCostModeChange: (mode: CostMode) => void;
+  onOverrideCostChange: (value: number) => void;
+  onCostChange: (key: CostKey, value: number) => void;
+  onRetirementYearsChange: (value: number) => void;
+};
 
 const OPENROUTER_API = "https://openrouter.ai/api";
 const ACCESS_HASH = process.env.NEXT_PUBLIC_ACCESS_HASH ?? "";
 const ACCESS_SESSION_KEY = "tokenomics-calculator-access";
 
 const COST_ITEMS: Array<{ key: CostKey; label: string; hint: string }> = [
-  { key: "infrastructure", label: "基础设施成本", hint: "服务器、机架、折旧与基础设施间接费用" },
-  { key: "dataCenter", label: "数据中心成本", hint: "机房、托管与数据中心服务费用" },
+  { key: "infrastructure", label: "硬件折旧 / CapEx 摊销", hint: "服务器、组网设备与冗余硬件的一次性投入摊销" },
+  { key: "dataCenter", label: "数据中心成本", hint: "机柜租金、托管、带宽与数据中心服务费用" },
   { key: "power", label: "电力成本", hint: "电力消耗、制冷及电力合约成本" },
-  { key: "operations", label: "运营成本", hint: "日常运营、维护和技术支持成本" },
-  { key: "financing", label: "融资成本", hint: "资本占用、利息与债务成本" },
+  { key: "operations", label: "运营成本", hint: "维保、人力、备件、软件支持与日常运维成本" },
+  { key: "financing", label: "融资成本", hint: "利息与资本成本，不重复包含设备本金" },
 ];
+
+const COST_PROFILES: Record<Exclude<CostProfileId, "custom">, {
+  label: string;
+  total: number;
+  costs: Record<CostKey, number>;
+}> = {
+  gb300: {
+    label: "GB300 NVL72",
+    total: 3.6,
+    costs: { infrastructure: 1.9, dataCenter: 0.1, power: 0.2, operations: 0.8, financing: 0.6 },
+  },
+  gb200: {
+    label: "GB200 NVL72",
+    total: 2.5,
+    costs: { infrastructure: 1.3, dataCenter: 0.1, power: 0.2, operations: 0.5, financing: 0.4 },
+  },
+};
+
+function copyProfileCosts(profileId: Exclude<CostProfileId, "custom">) {
+  return { ...COST_PROFILES[profileId].costs };
+}
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const moneyPrecise = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 3 });
@@ -161,12 +197,14 @@ function EditableNumberInput({
   min,
   max,
   step,
+  placeholder = "0",
   onChange,
 }: {
   value: number;
   min?: number;
   max?: number;
-  step?: number;
+  step?: number | "any";
+  placeholder?: string;
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -211,7 +249,7 @@ function EditableNumberInput({
       max={max}
       step={step}
       value={displayedValue}
-      placeholder="0"
+      placeholder={placeholder}
       onFocus={() => setDraft(displayedValue)}
       onBlur={finishEditing}
       onChange={(event) => updateDraft(event.target.value)}
@@ -311,15 +349,10 @@ function Calculator() {
   const [gpuCount, setGpuCount] = useState(8);
   const [hoursPerMonth, setHoursPerMonth] = useState(730);
   const [retirementYears, setRetirementYears] = useState(5);
-  const [costMode, setCostMode] = useState<"breakdown" | "override">("breakdown");
-  const [overrideCostPerGpuHour, setOverrideCostPerGpuHour] = useState(4.31);
-  const [costs, setCosts] = useState<Record<CostKey, number>>({
-    infrastructure: 2.28,
-    dataCenter: 0.15,
-    power: 0.21,
-    operations: 0.95,
-    financing: 0.72,
-  });
+  const [costProfile, setCostProfile] = useState<CostProfileId>("gb300");
+  const [costMode, setCostMode] = useState<CostMode>("breakdown");
+  const [overrideCostPerGpuHour, setOverrideCostPerGpuHour] = useState(COST_PROFILES.gb300.total);
+  const [costs, setCosts] = useState<Record<CostKey, number>>(() => copyProfileCosts("gb300"));
   const [manualThroughput, setManualThroughput] = useState(0);
 
   const refreshPrices = useCallback(async () => {
@@ -428,7 +461,33 @@ function Calculator() {
     : null;
 
   const updateCost = (key: CostKey, value: number) => {
+    setCostProfile("custom");
     setCosts((current) => ({ ...current, [key]: Math.max(0, value) }));
+  };
+
+  const selectCostProfile = (nextProfile: CostProfileId) => {
+    setCostProfile(nextProfile);
+    if (nextProfile === "custom") return;
+    setCosts(copyProfileCosts(nextProfile));
+    setOverrideCostPerGpuHour(COST_PROFILES[nextProfile].total);
+  };
+
+  const updateOverrideCost = (value: number) => {
+    setOverrideCostPerGpuHour(value);
+    setCostProfile("custom");
+  };
+
+  const sharedCostSettings: SharedCostSettings = {
+    costProfile,
+    costMode,
+    overrideCostPerGpuHour,
+    costs,
+    retirementYears,
+    onSelectProfile: selectCostProfile,
+    onCostModeChange: setCostMode,
+    onOverrideCostChange: updateOverrideCost,
+    onCostChange: updateCost,
+    onRetirementYearsChange: setRetirementYears,
   };
 
   return (
@@ -436,25 +495,25 @@ function Calculator() {
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T8$</span><div><strong>Tokenomics</strong><small>AI FACTORY ECONOMICS</small></div></div>
         <div className="topbar-actions">
-          <span className="live-pill"><i /> {businessMode === "llm" ? "LIVE DATA" : "VIDEO SCENARIO"}</span>
-          <a href={businessMode === "llm" ? "https://openrouter.ai/models" : "https://nvlabs.github.io/Sana/Sol-Engine/H3/"} target="_blank" rel="noreferrer">{businessMode === "llm" ? "OpenRouter" : "Sol-H3"} ↗</a>
+          <span className="live-pill"><i /> {businessMode === "llm" ? "LIVE DATA" : "VIDEO GEN"}</span>
+          {businessMode === "llm" ? <a href="https://openrouter.ai/models" target="_blank" rel="noreferrer">OpenRouter ↗</a> : <span>MiniMax H3</span>}
         </div>
       </header>
 
       <section className="hero">
-        <div><span className="eyebrow">TOKENOMICS CALCULATOR // {businessMode === "llm" ? "LLM" : "VIDEO"}</span><h1>{businessMode === "llm" ? "Measure every token." : "Price every clip."}<br /><em>Engineer the return.</em></h1></div>
-        <p>{businessMode === "llm" ? "连接实时市场价格、推理吞吐与基础设施成本，把每张 GPU 的算力转化为可计算的收入、利润和盈亏平衡点。" : "把视频售价、端到端生成延迟、验收率与基础设施投入放进同一套模型，计算每条视频的成本、现金贡献与回本周期。"}</p>
+        <div><span className="eyebrow">TOKENOMICS CALCULATOR // {businessMode === "llm" ? "LLM" : "VIDEO GEN"}</span><h1>{businessMode === "llm" ? "Measure every token." : "Price every clip."}<br /><em>Engineer the return.</em></h1></div>
+        <p>{businessMode === "llm" ? "连接实时市场价格、推理吞吐与基础设施成本，把每张 GPU 的算力转化为可计算的收入、利润和盈亏平衡点。" : "用模型、清晰度、视频时长和每秒售价计算单条收入，再结合生成耗时、利用率与 GPU 成本测算利润和回本周期。"}</p>
       </section>
 
       <section className="product-mode-bar" aria-label="业务模式选择">
         <div><span>REVENUE MODEL</span><strong>选择收入计量方式</strong></div>
         <div className="product-mode-switch" role="group" aria-label="收入模式">
           <button className={businessMode === "llm" ? "active" : ""} onClick={() => setBusinessMode("llm")}><b>LLM</b><span>按 Token 收入</span></button>
-          <button className={businessMode === "video" ? "active" : ""} onClick={() => setBusinessMode("video")}><b>视频生成</b><span>按验收视频收入</span></button>
+          <button className={businessMode === "video" ? "active" : ""} onClick={() => setBusinessMode("video")}><b>Video Gen</b><span>按视频时长收入</span></button>
         </div>
       </section>
 
-      {businessMode === "video" ? <VideoCalculator /> : (
+      {businessMode === "video" ? <VideoCalculator {...sharedCostSettings} /> : (
       <section className="workspace">
         <div className="control-column">
           <article className="panel">
@@ -518,25 +577,26 @@ function Calculator() {
           </article>
 
           <article className="panel cost-panel">
-            <div className="panel-title"><span className="step">04</span><div><h2>成本结构</h2><p>按每张 GPU、每运行小时计提</p></div><strong className="cost-total">${costPerGpuHour.toFixed(2)} <small>/ GPU·h</small></strong></div>
+            <div className="panel-title"><span className="step">04</span><div><h2>成本结构</h2><p>按每张 GPU、每运行小时计提</p></div><strong className="cost-total">${costPerGpuHour.toFixed(1)} <small>/ GPU·h</small></strong></div>
             <div className="mode-switch cost-mode-switch" role="group" aria-label="成本录入模式">
               <button className={costMode === "breakdown" ? "active" : ""} onClick={() => setCostMode("breakdown")}>分项成本</button>
               <button className={costMode === "override" ? "active" : ""} onClick={() => setCostMode("override")}>直接覆写总成本</button>
             </div>
             <div className="field-grid cost-primary-inputs">
-              {costMode === "override" ? <label>折合总成本（USD / GPU·小时）<EditableNumberInput min={0} step={0.01} value={overrideCostPerGpuHour} onChange={setOverrideCostPerGpuHour} /></label> : <label>分项成本合计（USD / GPU·小时）<input type="number" value={breakdownCostPerGpuHour.toFixed(2)} readOnly /></label>}
+              <label>成本 Profile<select value={costProfile} onChange={(event) => selectCostProfile(event.target.value as CostProfileId)}><option value="gb300">GB300 NVL72</option><option value="gb200">GB200 NVL72</option><option value="custom">自定义</option></select></label>
+              {costMode === "override" ? <label>折合总成本（USD / GPU·小时）<EditableNumberInput min={0} step="any" placeholder="0.0" value={overrideCostPerGpuHour} onChange={updateOverrideCost} /></label> : <label>分项成本合计（USD / GPU·小时）<input type="number" value={breakdownCostPerGpuHour.toFixed(1)} readOnly /></label>}
               <label>设备报废周期（年）<EditableNumberInput min={1} max={20} step={0.5} value={retirementYears} onChange={setRetirementYears} /><small className="field-help">默认 5 年，用于从基础设施小时成本反推设备投资</small></label>
             </div>
             <div className="field-grid cost-grid">
               {COST_ITEMS.map((item) => (
                 <label className={`cost-field ${costMode === "override" ? "overridden" : ""}`} key={item.key}>
                   <span>{item.label}</span>
-                  {costMode === "override" ? <strong className="cost-dash">—</strong> : <EditableNumberInput min={0} step={0.01} value={costs[item.key]} onChange={(value) => updateCost(item.key, value)} />}
+                  {costMode === "override" ? <strong className="cost-dash">—</strong> : <EditableNumberInput min={0} step="any" placeholder="0.0" value={costs[item.key]} onChange={(value) => updateCost(item.key, value)} />}
                   <small>{costMode === "override" ? "已由折合总成本覆盖" : item.hint}</small>
                 </label>
               ))}
             </div>
-            <div className="cost-equation"><span>预计月度现金支出</span><strong>{money.format(monthlyOperatingCost)}</strong><small>${costPerGpuHour.toFixed(2)} × {gpuCount} GPUs × {number.format(hoursPerMonth)} h</small></div>
+            <div className="cost-equation"><span>预计月度现金支出</span><strong>{money.format(monthlyOperatingCost)}</strong><small>${costPerGpuHour.toFixed(1)} × {gpuCount} GPUs × {number.format(hoursPerMonth)} h</small></div>
           </article>
         </div>
 
@@ -580,97 +640,138 @@ function Calculator() {
       </section>
       )}
 
-      <footer>{businessMode === "llm" ? <><span>数据源：OpenRouter Effective Pricing（30 天 Weighted Average）· 推理性能由用户实测输入</span><span>{priceMode === "manual" ? "当前收益使用手动 Cache Hit / Miss 与 Output 售价假设。" : "输入 Weighted Average 已包含 OpenRouter 实际缓存效果，不再重复应用自定义缓存折扣。"}</span></> : <><span>场景来源：MiniMax H3 Video Generation Tokenomics · Sol-H3 benchmark</span><span>默认口径：768p · 5s · 8×B300；所有经营参数均可调整。</span></>}</footer>
+      <footer>{businessMode === "llm" ? <><span>数据源：OpenRouter Effective Pricing（30 天 Weighted Average）· 推理性能由用户实测输入</span><span>{priceMode === "manual" ? "当前收益使用手动 Cache Hit / Miss 与 Output 售价假设。" : "输入 Weighted Average 已包含 OpenRouter 实际缓存效果，不再重复应用自定义缓存折扣。"}</span></> : <><span>Video Gen：MiniMax H3 · 2K $0.13/s · 768P $0.08/s</span><span>售价、耗时、GPU 与成本参数均可覆盖。</span></>}</footer>
     </main>
   );
 }
 
-type VideoEngine = "sglang" | "sol";
+type VideoResolution = "2k" | "768p";
+type VideoPriceMode = "perSecond" | "perClip";
 
-const VIDEO_ENGINES: Record<VideoEngine, { name: string; latency: number; note: string }> = {
-  sglang: { name: "SGLang", latency: 19.04, note: "基准方案 · 19.04 秒/条" },
-  sol: { name: "Sol-Engine", latency: 6.883, note: "加速方案 · 6.883 秒/条" },
-};
+const VIDEO_MODELS: Array<{
+  id: string;
+  name: string;
+  prices: Record<VideoResolution, number>;
+}> = [
+  { id: "minimax-h3", name: "MiniMax H3", prices: { "2k": 0.13, "768p": 0.08 } },
+];
 
-function VideoCalculator() {
-  const [engine, setEngine] = useState<VideoEngine>("sol");
-  const [latencies, setLatencies] = useState<Record<VideoEngine, number>>({
-    sglang: VIDEO_ENGINES.sglang.latency,
-    sol: VIDEO_ENGINES.sol.latency,
-  });
+const VIDEO_RESOLUTIONS: Array<{ id: VideoResolution; label: string }> = [
+  { id: "2k", label: "2K" },
+  { id: "768p", label: "768P" },
+];
+
+function VideoCalculator({
+  costProfile,
+  costMode,
+  overrideCostPerGpuHour,
+  costs,
+  retirementYears,
+  onSelectProfile,
+  onCostModeChange,
+  onOverrideCostChange,
+  onCostChange,
+  onRetirementYearsChange,
+}: SharedCostSettings) {
+  const [modelId, setModelId] = useState("minimax-h3");
+  const [resolution, setResolution] = useState<VideoResolution>("768p");
+  const [videoDuration, setVideoDuration] = useState(5);
+  const [videoPriceMode, setVideoPriceMode] = useState<VideoPriceMode>("perSecond");
+  const [pricePerSecond, setPricePerSecond] = useState(0.08);
+  const [manualPricePerClip, setManualPricePerClip] = useState(0.4);
+  const [generationTime, setGenerationTime] = useState(6.883);
   const [gpuCount, setGpuCount] = useState(8);
-  const [sellingPrice, setSellingPrice] = useState(0.4);
   const [utilization, setUtilization] = useState(100);
   const [acceptanceRate, setAcceptanceRate] = useState(100);
   const [hoursPerMonth, setHoursPerMonth] = useState(730);
-  const [capex, setCapex] = useState(720_000);
-  const [depreciationYears, setDepreciationYears] = useState(5);
-  const [cashOpExPerGpuHour, setCashOpExPerGpuHour] = useState(1.29);
 
-  const latency = latencies[engine];
-  const clipsPerSystemHour = latency > 0 ? 3600 / latency : 0;
+  const selectedVideoModel = VIDEO_MODELS.find((model) => model.id === modelId) || VIDEO_MODELS[0];
+  const resolutionLabel = VIDEO_RESOLUTIONS.find((item) => item.id === resolution)?.label || resolution;
+  const sellingPrice = videoPriceMode === "perSecond" ? videoDuration * pricePerSecond : manualPricePerClip;
+  const clipsPerSystemHour = generationTime > 0 ? 3600 / generationTime : 0;
   const generatedClipsMonth = clipsPerSystemHour * hoursPerMonth * utilization / 100;
   const acceptedClipsMonth = generatedClipsMonth * acceptanceRate / 100;
   const monthlyRevenue = acceptedClipsMonth * sellingPrice;
   const revenuePerSystemHour = clipsPerSystemHour * acceptanceRate / 100 * sellingPrice;
-  const monthlyCashOpEx = cashOpExPerGpuHour * gpuCount * hoursPerMonth;
-  const monthlyDepreciation = depreciationYears > 0 ? capex / (depreciationYears * 12) : 0;
-  const monthlyAccountingCost = monthlyCashOpEx + monthlyDepreciation;
-  const monthlyAccountingProfit = monthlyRevenue - monthlyAccountingCost;
-  const accountingGrossMargin = monthlyRevenue > 0 ? monthlyAccountingProfit / monthlyRevenue * 100 : 0;
-  const monthlyCashContribution = monthlyRevenue - monthlyCashOpEx;
-  const paybackMonths = monthlyCashContribution > 0 ? capex / monthlyCashContribution : null;
-  const accountingCostPerClip = acceptedClipsMonth > 0 ? monthlyAccountingCost / acceptedClipsMonth : null;
-  const baselineSpeedup = latency > 0 ? VIDEO_ENGINES.sglang.latency / latency : 0;
+  const breakdownCostPerGpuHour = Object.values(costs).reduce((sum, value) => sum + value, 0);
+  const costPerGpuHour = costMode === "override" ? overrideCostPerGpuHour : breakdownCostPerGpuHour;
+  const monthlyOperatingCost = costPerGpuHour * gpuCount * hoursPerMonth;
+  const monthlyGrossProfit = monthlyRevenue - monthlyOperatingCost;
+  const annualGrossProfit = monthlyGrossProfit * 12;
+  const grossMargin = monthlyRevenue > 0 ? monthlyGrossProfit / monthlyRevenue * 100 : 0;
+  const revenuePerGpuHour = gpuCount > 0 && hoursPerMonth > 0 ? monthlyRevenue / gpuCount / hoursPerMonth : 0;
+  const profitPerGpuHour = gpuCount > 0 && hoursPerMonth > 0 ? monthlyGrossProfit / gpuCount / hoursPerMonth : 0;
+  const costPerAcceptedClip = acceptedClipsMonth > 0 ? monthlyOperatingCost / acceptedClipsMonth : null;
   const effectiveAcceptedClipsHour = clipsPerSystemHour * utilization / 100 * acceptanceRate / 100;
+  const retirementMonths = retirementYears * 12;
+  const impliedHardwareInvestment = costMode === "breakdown"
+    ? costs.infrastructure * gpuCount * hoursPerMonth * retirementMonths
+    : null;
+  const monthlyCashOperatingCost = costMode === "breakdown"
+    ? (breakdownCostPerGpuHour - costs.infrastructure) * gpuCount * hoursPerMonth
+    : null;
+  const monthlyPaybackCashFlow = monthlyCashOperatingCost === null ? null : monthlyRevenue - monthlyCashOperatingCost;
+  const paybackMonths = impliedHardwareInvestment !== null && monthlyPaybackCashFlow !== null && monthlyPaybackCashFlow > 0
+    ? impliedHardwareInvestment / monthlyPaybackCashFlow
+    : null;
 
-  const selectEngine = (nextEngine: VideoEngine) => {
-    setEngine(nextEngine);
+  const selectModel = (nextModelId: string) => {
+    const nextModel = VIDEO_MODELS.find((model) => model.id === nextModelId) || VIDEO_MODELS[0];
+    setModelId(nextModel.id);
+    setPricePerSecond(nextModel.prices[resolution]);
   };
 
-  const updateLatency = (value: number) => {
-    setLatencies((current) => ({ ...current, [engine]: Math.max(0, value) }));
+  const selectResolution = (nextResolution: VideoResolution) => {
+    setResolution(nextResolution);
+    setPricePerSecond(selectedVideoModel.prices[nextResolution]);
+  };
+
+  const selectPriceMode = (nextMode: VideoPriceMode) => {
+    if (nextMode === "perClip") {
+      setManualPricePerClip(sellingPrice);
+    }
+    setVideoPriceMode(nextMode);
   };
 
   return (
     <section className="workspace video-workspace">
       <div className="control-column">
         <article className="panel">
-          <div className="panel-title"><span className="step">01</span><div><h2>视频模型与收入</h2><p>按验收通过的视频条数确认收入</p></div></div>
-          <div className="inherited-model video-model-card"><span>视频生成模型</span><strong>MiniMax H3</strong><small>768p · 5 秒 · 文生视频场景</small><b>SCENARIO</b></div>
+          <div className="panel-title"><span className="step">01</span><div><h2>Video Gen 模型与收入</h2><p>模型和清晰度自动带出每秒单价，可手动覆盖</p></div></div>
           <div className="field-grid">
-            <label>销售价格（USD / 验收视频）<EditableNumberInput min={0} step={0.01} value={sellingPrice} onChange={setSellingPrice} /></label>
-            <label>输出规格<input value="768p · 5s" readOnly /></label>
+            <label>模型<select value={modelId} onChange={(event) => selectModel(event.target.value)}>{VIDEO_MODELS.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+            <label>清晰度<select value={resolution} onChange={(event) => selectResolution(event.target.value as VideoResolution)}>{VIDEO_RESOLUTIONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          </div>
+          <div className="mode-switch cost-mode-switch" role="group" aria-label="Video Gen 售价模式">
+            <button className={videoPriceMode === "perSecond" ? "active" : ""} onClick={() => selectPriceMode("perSecond")}>按秒定价</button>
+            <button className={videoPriceMode === "perClip" ? "active" : ""} onClick={() => selectPriceMode("perClip")}>直接输入单条售价</button>
+          </div>
+          <div className="field-grid">
+            <label>视频时长（秒）<EditableNumberInput min={0.1} step={0.1} value={videoDuration} onChange={setVideoDuration} /></label>
+            {videoPriceMode === "perSecond"
+              ? <label>每秒单价（USD / 秒）<EditableNumberInput min={0} step={0.01} value={pricePerSecond} onChange={setPricePerSecond} /><small className="field-help">选择模型或清晰度时自动填写，仍可手动修改</small></label>
+              : <label>单条售价（USD / 条）<EditableNumberInput min={0} step={0.01} value={manualPricePerClip} onChange={setManualPricePerClip} /><small className="field-help">直接覆盖“时长 × 每秒单价”的结果</small></label>}
           </div>
           <div className="price-grid video-price-grid">
-            <div><span>销售单价</span><strong>{moneyPrecise.format(sellingPrice)}</strong><small>/ accepted clip</small></div>
-            <div><span>计费单位</span><strong>1 条</strong><small>验收通过的视频</small></div>
-            <div><span>音视频规格</span><strong>768p</strong><small>5 秒输出</small></div>
+            <div><span>当前规格</span><strong>{resolutionLabel} · {number.format(videoDuration)}s</strong><small>{selectedVideoModel.name}</small></div>
+            <div><span>每秒单价</span><strong>{videoPriceMode === "perSecond" ? moneyPrecise.format(pricePerSecond) : "手动覆盖"}</strong><small>{videoPriceMode === "perSecond" ? "/ second" : "不参与单条售价计算"}</small></div>
+            <div><span>单条售价</span><strong>{moneyPrecise.format(sellingPrice)}</strong><small>{videoPriceMode === "perSecond" ? `${number.format(videoDuration)}s × ${moneyPrecise.format(pricePerSecond)}` : "direct input"}</small></div>
           </div>
-          <div className="source-line"><span className="status-dot" /><span>MiniMax H3 Tokenomics scenario</span><span>·</span><a href="https://nvlabs.github.io/Sana/Sol-Engine/H3/" target="_blank" rel="noreferrer">Sol-H3 benchmark ↗</a></div>
+          <div className="source-line"><span className="status-dot" /><span>List Price · MiniMax H3</span><span>·</span><span>2K $0.13/s</span><span>·</span><span>768P $0.08/s</span></div>
         </article>
 
         <article className="panel">
-          <div className="panel-title"><span className="step">02</span><div><h2>生成性能</h2><p>端到端延迟决定整套系统每小时可产出的视频条数</p></div></div>
-          <div className="mode-switch video-engine-switch" role="group" aria-label="视频推理引擎">
-            {(Object.keys(VIDEO_ENGINES) as VideoEngine[]).map((key) => (
-              <button key={key} className={engine === key ? "active" : ""} onClick={() => selectEngine(key)}>{VIDEO_ENGINES[key].name}<small>{VIDEO_ENGINES[key].note}</small></button>
-            ))}
-          </div>
+          <div className="panel-title"><span className="step">02</span><div><h2>生成性能</h2><p>使用当前实现的实测耗时计算系统产能</p></div></div>
           <div className="field-grid">
             <label>GPU 数量<EditableNumberInput min={1} max={1024} value={gpuCount} onChange={setGpuCount} /></label>
-            <label>端到端延迟（秒 / 条）<EditableNumberInput min={0.001} step={0.001} value={latency} onChange={updateLatency} /></label>
+            <label>生成耗时（秒 / 条）<EditableNumberInput min={0.001} step={0.001} value={generationTime} onChange={setGenerationTime} /></label>
           </div>
           <div className="flow-card throughput-calculation">
             <div><span>每小时秒数</span><strong>3,600</strong><small>seconds</small></div><b>÷</b>
-            <div><span>单条延迟</span><strong>{decimal.format(latency)}</strong><small>seconds / clip</small></div><b>=</b>
+            <div><span>生成耗时</span><strong>{decimal.format(generationTime)}</strong><small>seconds / clip</small></div><b>=</b>
             <div><span>系统每小时产能</span><strong>{number.format(clipsPerSystemHour)}</strong><small>clips / hour</small></div>
           </div>
-          <div className="equation-card output-price-card">
-            <div><span>相对 SGLang 加速</span><strong>{baselineSpeedup.toFixed(2)}×</strong></div>
-            <p>SGLang 基准延迟 19.04 秒；当前 {VIDEO_ENGINES[engine].name} 延迟 {decimal.format(latency)} 秒。PDF 默认的 Sol-Engine 场景约为 2.77×。</p>
-          </div>
-          <div className="benchmark-meta"><span>8× NVIDIA B300 场景</span><span>公开 Sol-H3 页面：8×GB200</span><span>延迟可按实测覆盖</span></div>
+          <div className="benchmark-meta"><span>当前实现</span><span>{gpuCount} GPUs</span><span>耗时可按实测覆盖</span></div>
         </article>
 
         <article className="panel assumptions video-assumptions">
@@ -681,46 +782,62 @@ function VideoCalculator() {
         </article>
 
         <article className="panel cost-panel">
-          <div className="panel-title"><span className="step">04</span><div><h2>资本与现金成本</h2><p>折旧用于会计单位成本；现金回本不重复扣除 CapEx</p></div><strong className="cost-total">{money.format(monthlyAccountingCost)} <small>/ month accounting</small></strong></div>
-          <div className="field-grid video-cost-grid">
-            <label>All-in CapEx（USD）<EditableNumberInput min={0} step={1000} value={capex} onChange={setCapex} /><small className="field-help">默认 $720K，包含基础设施 overhead</small></label>
-            <label>折旧周期（年）<EditableNumberInput min={0.5} max={20} step={0.5} value={depreciationYears} onChange={setDepreciationYears} /></label>
-            <label>现金运营成本（USD / GPU·小时）<EditableNumberInput min={0} step={0.01} value={cashOpExPerGpuHour} onChange={setCashOpExPerGpuHour} /></label>
-            <label>硬件场景<input value={`${gpuCount}× NVIDIA B300`} readOnly /></label>
+          <div className="panel-title"><span className="step">04</span><div><h2>成本结构</h2><p>与 LLM 模式相同：按每张 GPU、每运行小时计提</p></div><strong className="cost-total">${costPerGpuHour.toFixed(1)} <small>/ GPU·h</small></strong></div>
+          <div className="mode-switch cost-mode-switch" role="group" aria-label="Video Gen 成本录入模式">
+            <button className={costMode === "breakdown" ? "active" : ""} onClick={() => onCostModeChange("breakdown")}>分项成本</button>
+            <button className={costMode === "override" ? "active" : ""} onClick={() => onCostModeChange("override")}>直接覆写总成本</button>
           </div>
-          <div className="cost-equation"><span>预计月度现金运营支出</span><strong>{money.format(monthlyCashOpEx)}</strong><small>${cashOpExPerGpuHour.toFixed(2)} × {gpuCount} GPUs × {number.format(hoursPerMonth)} h；月折旧 {money.format(monthlyDepreciation)} 仅进入会计成本</small></div>
+          <div className="field-grid cost-primary-inputs">
+            <label>成本 Profile<select value={costProfile} onChange={(event) => onSelectProfile(event.target.value as CostProfileId)}><option value="gb300">GB300 NVL72</option><option value="gb200">GB200 NVL72</option><option value="custom">自定义</option></select></label>
+            {costMode === "override" ? <label>折合总成本（USD / GPU·小时）<EditableNumberInput min={0} step="any" placeholder="0.0" value={overrideCostPerGpuHour} onChange={onOverrideCostChange} /></label> : <label>分项成本合计（USD / GPU·小时）<input type="number" value={breakdownCostPerGpuHour.toFixed(1)} readOnly /></label>}
+            <label>设备报废周期（年）<EditableNumberInput min={1} max={20} step={0.5} value={retirementYears} onChange={onRetirementYearsChange} /><small className="field-help">用于从基础设施小时成本反推设备投资</small></label>
+          </div>
+          <div className="field-grid cost-grid">
+            {COST_ITEMS.map((item) => (
+              <label className={`cost-field ${costMode === "override" ? "overridden" : ""}`} key={item.key}>
+                <span>{item.label}</span>
+                {costMode === "override" ? <strong className="cost-dash">—</strong> : <EditableNumberInput min={0} step="any" placeholder="0.0" value={costs[item.key]} onChange={(value) => onCostChange(item.key, value)} />}
+                <small>{costMode === "override" ? "已由折合总成本覆盖" : item.hint}</small>
+              </label>
+            ))}
+          </div>
+          <div className="cost-equation"><span>预计月度现金支出</span><strong>{money.format(monthlyOperatingCost)}</strong><small>${costPerGpuHour.toFixed(1)} × {gpuCount} GPUs × {number.format(hoursPerMonth)} h</small></div>
         </article>
       </div>
 
       <aside className="results-column">
         <div className="results-sticky">
-          <div className="result-heading"><span>LIVE VIDEO ECONOMIC OUTPUT</span><h2>Video Tokenomics</h2><p>Clips · Revenue · Cost · Payback</p></div>
+          <div className="result-heading"><span>LIVE VIDEO GEN ECONOMIC OUTPUT</span><h2>Video Gen Tokenomics</h2><p>Clips · Revenue · Cost · Payback</p></div>
           <div className="hero-metric"><span>预计月收入</span><strong>{money.format(monthlyRevenue)}</strong><small>USD / MONTH · ACCEPTED CLIPS</small></div>
-          <div className={`profit-hero ${monthlyAccountingProfit < 0 ? "negative" : ""}`}>
-            <div><span>会计月度毛利润</span><strong>{money.format(monthlyAccountingProfit)}</strong></div>
-            <div className="profit-ratio"><span>会计毛利率</span><strong>{accountingGrossMargin.toFixed(1)}%</strong></div>
-            <small>月收入 {money.format(monthlyRevenue)} − 现金 OpEx {money.format(monthlyCashOpEx)} − 月折旧 {money.format(monthlyDepreciation)}</small>
+          <div className={`profit-hero ${monthlyGrossProfit < 0 ? "negative" : ""}`}>
+            <div><span>预计月利润</span><strong>{money.format(monthlyGrossProfit)}</strong></div>
+            <div className="profit-ratio"><span>利润率</span><strong>{grossMargin.toFixed(1)}%</strong></div>
+            <small>月收入 {money.format(monthlyRevenue)} − 月度成本 {money.format(monthlyOperatingCost)}</small>
           </div>
           <div className="metrics-grid">
-            <MetricCard label="系统每小时产能" value={`${number.format(clipsPerSystemHour)} 条`} hint={`${VIDEO_ENGINES[engine].name} · ${decimal.format(latency)} 秒/条`} />
-            <MetricCard label="系统小时收入" value={moneyPrecise.format(revenuePerSystemHour)} hint={`${moneyPrecise.format(sellingPrice)} × 产能 × ${acceptanceRate}% 验收率`} accent />
-            <MetricCard label="有效计费产能" value={`${number.format(effectiveAcceptedClipsHour)} 条/h`} hint={`${utilization}% 利用率 × ${acceptanceRate}% 验收率`} />
+            <MetricCard label="系统每小时产能" value={`${number.format(clipsPerSystemHour)} 条`} hint={`${decimal.format(generationTime)} 秒/条 · ${gpuCount} GPUs`} />
+            <MetricCard label="系统小时收入" value={moneyPrecise.format(revenuePerSystemHour)} hint={`${moneyPrecise.format(sellingPrice)} / 条 × ${acceptanceRate}% 验收率`} accent />
+            <MetricCard label="单条售价" value={moneyPrecise.format(sellingPrice)} hint={videoPriceMode === "perSecond" ? `${number.format(videoDuration)} 秒 × ${moneyPrecise.format(pricePerSecond)} / 秒` : "直接输入"} />
             <MetricCard label="月验收视频" value={compact.format(acceptedClipsMonth)} hint={`生成 ${compact.format(generatedClipsMonth)} 条`} />
           </div>
           <div className="metrics-grid profit-grid">
-            <MetricCard label="会计单条成本" value={accountingCostPerClip === null ? "—" : moneyPrecise.format(accountingCostPerClip)} hint="现金 OpEx + 五年折旧 ÷ 验收视频" />
-            <MetricCard label="月度现金贡献" value={money.format(monthlyCashContribution)} hint={`收入 − 现金 OpEx ${money.format(monthlyCashOpEx)}`} accent={monthlyCashContribution > 0} />
-            <MetricCard label="相对 SGLang 加速" value={`${baselineSpeedup.toFixed(2)}×`} hint="19.04 秒 ÷ 当前端到端延迟" accent={baselineSpeedup > 1} />
-            <MetricCard label="会计月度成本" value={money.format(monthlyAccountingCost)} hint={`现金 ${money.format(monthlyCashOpEx)} + 折旧 ${money.format(monthlyDepreciation)}`} />
+            <MetricCard label="月度现金支出" value={money.format(monthlyOperatingCost)} hint={`${gpuCount} GPUs × ${number.format(hoursPerMonth)} h`} />
+            <MetricCard label="利润 / GPU·小时" value={`$${profitPerGpuHour.toFixed(2)}`} hint={`年化利润 ${money.format(annualGrossProfit)}`} accent={profitPerGpuHour > 0} />
+            <MetricCard label="每条视频成本" value={costPerAcceptedClip === null ? "—" : moneyPrecise.format(costPerAcceptedClip)} hint="月度成本 ÷ 月验收视频" />
+            <MetricCard label="收入 / GPU·小时" value={`$${revenuePerGpuHour.toFixed(2)}`} hint={`${number.format(effectiveAcceptedClipsHour)} 条有效计费产能 / 系统小时`} accent />
             <MetricCard
-              label="现金回本周期"
-              value={paybackMonths === null ? "无法回本" : paybackMonths < 0.1 ? "< 0.1 个月" : `${paybackMonths.toFixed(1)} 个月`}
-              hint={paybackMonths === null ? "月度现金贡献需大于 0" : `${money.format(capex)} CapEx ÷ ${money.format(monthlyCashContribution)} 月度现金贡献`}
+              label="回本周期"
+              value={costMode === "override" ? "需分项成本" : paybackMonths === null ? "无法回本" : paybackMonths < 0.1 ? "< 0.1 个月" : `${paybackMonths.toFixed(1)} 个月`}
+              hint={costMode === "override"
+                ? "直接覆写无法区分设备折旧与现金成本"
+                : paybackMonths === null
+                  ? "扣除现金运营成本后的月度现金流需大于 0"
+                  : `隐含设备投资 ${money.format(impliedHardwareInvestment || 0)} · 月度回本现金流 ${money.format(monthlyPaybackCashFlow || 0)}`}
               accent={paybackMonths !== null}
               wide
             />
           </div>
-          <div className="formula-note"><span>视频生成计算口径</span><p>每小时产能 = 3,600 ÷ 单条端到端延迟；月验收视频 = 每小时产能 × 每月运行时间 × 利用率 × 验收率。会计单条成本包含现金运营成本与直线折旧；现金回本使用初始 CapEx ÷（月收入 − 月现金 OpEx），避免重复扣除 CapEx。</p></div>
+          <div className="formula-note"><span>Video Gen 计算口径</span><p>按秒定价时，单条售价 = 视频时长 × 每秒单价；也可直接输入单条售价。每小时产能 = 3,600 ÷ 生成耗时；月验收视频 = 每小时产能 × 运行时间 × 利用率 × 验收率。成本与回本口径与 LLM 模式一致。</p></div>
         </div>
       </aside>
     </section>

@@ -7,8 +7,8 @@ test("exports the AI Factory calculator as static HTML", async () => {
   assert.match(html, /<title>Tokenomics Calculator<\/title>/i);
   assert.match(html, /AI FACTORY ECONOMICS/);
   assert.match(html, /按 Token 收入/);
-  assert.match(html, /视频生成/);
-  assert.match(html, /按验收视频收入/);
+  assert.match(html, /Video Gen/);
+  assert.match(html, /按视频时长收入/);
   assert.match(html, /市场价格/);
   assert.match(html, /推理性能/);
   assert.match(html, /经营假设/);

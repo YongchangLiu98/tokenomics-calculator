@@ -43,6 +43,7 @@ button { color:inherit; }
 .topbar-actions { display:flex; align-items:center; gap:20px; font-family:var(--font-geist-mono),monospace; font-size:10px; }
 .topbar-actions a { color:var(--muted); text-decoration:none; border-bottom:1px solid transparent; }
 .topbar-actions a:hover { color:var(--lime); border-color:var(--green); }
+.topbar-actions > span:not(.live-pill) { color:var(--muted); }
 .live-pill { display:flex; align-items:center; gap:8px; color:var(--lime); font-size:9px; font-weight:800; letter-spacing:1.2px; }
 .live-pill i,.status-dot { width:6px; height:6px; background:var(--lime); box-shadow:0 0 12px var(--green); display:inline-block; }
 .hero { min-height:390px; padding:74px max(24px,4vw) 64px; display:grid; grid-template-columns:1.35fr .65fr; gap:52px; align-items:end; border-bottom:1px solid var(--line); background:radial-gradient(circle at 78% 30%,rgba(118,185,0,.13),transparent 29%),linear-gradient(120deg,rgba(118,185,0,.055),transparent 45%); }
@@ -178,11 +179,8 @@ input[type="range"]::-webkit-slider-thumb { appearance:none; width:14px; height:
 .throughput-calculation { margin-top:8px; background:#0b130a; border-color:#344733; }
 .throughput-calculation div:last-child { text-align:right; }
 .throughput-calculation div:last-child strong { color:var(--lime); font-size:19px; }
-.video-engine-switch button { display:flex; flex-direction:column; align-items:center; gap:4px; }
-.video-engine-switch button small { color:inherit; opacity:.67; font-size:7px; }
 .video-model-card strong { color:var(--lime); }
 .video-price-grid strong { font-size:16px; }
-.video-cost-grid { margin-top:4px; }
 .formula-note { background:transparent; border-style:dashed; }
 footer { min-height:72px; padding:20px max(24px,4vw); border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:24px; color:#59655b; font-family:var(--font-geist-mono),monospace; font-size:7px; }
 @media (max-width:1000px) { .hero { grid-template-columns:1fr; } }

@@ -13,7 +13,7 @@ Tokenomics 的 AI Factory 经济测算应用。
 页面顶部可以切换两种收入模式：
 
 - **LLM**：按输入、输出 Token 计费，读取 OpenRouter 实时价格
-- **视频生成**：按验收通过的视频计费，内置 MiniMax H3 的 SGLang 与 Sol-Engine 场景
+- **Video Gen**：按模型、清晰度、视频时长和每秒单价计费，也可直接输入单条售价
 
 它把模型价格、推理性能、GPU 数量、利用率和基础设施成本组合起来，计算：
 
@@ -24,15 +24,14 @@ Tokenomics 的 AI Factory 经济测算应用。
 - 盈亏平衡利用率
 - 硬件投资回收周期
 
-视频模式另外计算系统每小时视频产能、验收视频数量、会计单条成本、现金贡献，以及基于初始 CapEx 的现金回本周期。默认参数来自 `MiniMax H3 Video Generation Tokenomics` 场景：8×NVIDIA B300、768p/5s、$0.40/条、SGLang 19.04 秒/条、Sol-Engine 6.883 秒/条。
+Video Gen 模式另外计算系统每小时视频产能、验收视频数量、每条视频成本和回本周期。MiniMax H3 的 List Price 为 2K `$0.13/s`、768P `$0.08/s`；选择模型和清晰度后自动填入每秒单价，同时允许手动覆盖每秒单价或直接输入单条售价。GPU 型号在成本结构中填写，GPU 数量和生成耗时位于性能区。成本结构与 LLM 模式一致。
 
 ## 数据来源
 
 - 模型目录与公开单价：OpenRouter Models API
 - 过去 30 天加权价格：OpenRouter Effective Pricing
 - 推理吞吐与成本：用户输入的实测或经营假设
-- 视频生成场景：MiniMax H3 Video Generation Tokenomics
-- 视频推理加速参考：[NVIDIA Sol-H3 benchmark](https://nvlabs.github.io/Sana/Sol-Engine/H3/)
+- Video Gen 场景：MiniMax H3 Video Generation Tokenomics
 
 无法取得实时市场价格时，可以切换到手动售价模式。
 
