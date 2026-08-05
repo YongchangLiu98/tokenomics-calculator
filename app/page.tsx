@@ -257,6 +257,61 @@ function EditableNumberInput({
   );
 }
 
+function ExportControls({ mode }: { mode: "llm" | "video" }) {
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+
+  const exportPdf = () => {
+    window.print();
+  };
+
+  const exportPng = async () => {
+    const report = document.querySelector<HTMLElement>(".app-shell");
+    if (!report) return;
+
+    setExporting(true);
+    setExportError("");
+    report.classList.add("exporting-image");
+
+    try {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      const { toPng } = await import("html-to-image");
+      const width = report.scrollWidth;
+      const height = report.scrollHeight;
+      const pixelRatio = Math.max(1, Math.min(2, 12_000 / Math.max(width, height)));
+      const dataUrl = await toPng(report, {
+        backgroundColor: "#050705",
+        cacheBust: true,
+        height,
+        pixelRatio,
+        width,
+        filter: (node) => !(node instanceof HTMLElement && node.classList.contains("export-controls")),
+      });
+      const link = document.createElement("a");
+      const date = new Date().toISOString().slice(0, 10);
+      link.download = `tokenomics-${mode === "llm" ? "llm" : "video-gen"}-${date}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "图片生成失败，请重试");
+    } finally {
+      report.classList.remove("exporting-image");
+      setExporting(false);
+    }
+  };
+
+  return (
+    <section className="export-controls" aria-label="导出报告">
+      <div><strong>导出当前测算</strong><span>PDF 使用浏览器打印；PNG 在本地生成，不会上传数据。</span></div>
+      <div className="export-actions">
+        <button className="export-button export-pdf" type="button" disabled={exporting} onClick={exportPdf}>导出 PDF</button>
+        <button className="export-button export-png" type="button" disabled={exporting} onClick={() => void exportPng()}>{exporting ? "正在生成 PNG…" : "导出 PNG"}</button>
+      </div>
+      {exportError ? <p className="export-error">{exportError}</p> : null}
+    </section>
+  );
+}
+
 async function hashPassword(password: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -645,6 +700,7 @@ function Calculator() {
       )}
 
       <footer>{businessMode === "llm" ? <><span>数据源：OpenRouter Effective Pricing（30 天 Weighted Average）· 推理性能由用户实测输入</span><span>{priceMode === "manual" ? "当前收益使用手动 Cache Hit / Miss 与 Output 售价假设。" : "输入 Weighted Average 已包含 OpenRouter 实际缓存效果，不再重复应用自定义缓存折扣。"}</span></> : <><span>Video Gen：MiniMax H3 · 2K $0.13/s · 768P $0.08/s</span><span>售价、耗时、GPU 与成本参数均可覆盖。</span></>}</footer>
+      <ExportControls mode={businessMode} />
     </main>
   );
 }
@@ -664,6 +720,7 @@ const VIDEO_RESOLUTIONS: Array<{ id: VideoResolution; label: string }> = [
   { id: "2k", label: "2K" },
   { id: "768p", label: "768P" },
 ];
+const VIDEO_BASELINE_GPU_COUNT = 8;
 
 function VideoCalculator({
   costProfile,
@@ -692,7 +749,9 @@ function VideoCalculator({
   const selectedVideoModel = VIDEO_MODELS.find((model) => model.id === modelId) || VIDEO_MODELS[0];
   const resolutionLabel = VIDEO_RESOLUTIONS.find((item) => item.id === resolution)?.label || resolution;
   const sellingPrice = videoPriceMode === "perSecond" ? videoDuration * pricePerSecond : manualPricePerClip;
-  const clipsPerSystemHour = generationTime > 0 ? 3600 / generationTime : 0;
+  const baselineClipsPerHour = generationTime > 0 ? 3600 / generationTime : 0;
+  const gpuScale = gpuCount / VIDEO_BASELINE_GPU_COUNT;
+  const clipsPerSystemHour = baselineClipsPerHour * gpuScale;
   const generatedClipsMonth = clipsPerSystemHour * hoursPerMonth * utilization / 100;
   const acceptedClipsMonth = generatedClipsMonth * acceptanceRate / 100;
   const monthlyRevenue = acceptedClipsMonth * sellingPrice;
@@ -767,15 +826,15 @@ function VideoCalculator({
         <article className="panel">
           <div className="panel-title"><span className="step">02</span><div><h2>生成性能</h2><p>使用当前实现的实测耗时计算系统产能</p></div></div>
           <div className="field-grid">
-            <label>GPU 数量<EditableNumberInput min={1} max={1024} value={gpuCount} onChange={setGpuCount} /></label>
-            <label>生成耗时（秒 / 条）<EditableNumberInput min={0.001} step={0.001} value={generationTime} onChange={setGenerationTime} /></label>
+            <label>部署 GPU 数量<EditableNumberInput min={1} max={1024} value={gpuCount} onChange={setGpuCount} /></label>
+            <label>基准耗时（秒 / 条）<EditableNumberInput min={0.001} step={0.001} value={generationTime} onChange={setGenerationTime} /><small className="field-help">默认实测基于 {VIDEO_BASELINE_GPU_COUNT} GPUs</small></label>
           </div>
           <div className="flow-card throughput-calculation">
-            <div><span>每小时秒数</span><strong>3,600</strong><small>seconds</small></div><b>÷</b>
-            <div><span>生成耗时</span><strong>{decimal.format(generationTime)}</strong><small>seconds / clip</small></div><b>=</b>
+            <div><span>基准组产能</span><strong>{number.format(baselineClipsPerHour)}</strong><small>clips / hour</small></div><b>×</b>
+            <div><span>GPU 扩展倍率</span><strong>{number.format(gpuScale)}×</strong><small>{gpuCount} ÷ {VIDEO_BASELINE_GPU_COUNT}</small></div><b>=</b>
             <div><span>系统每小时产能</span><strong>{number.format(clipsPerSystemHour)}</strong><small>clips / hour</small></div>
           </div>
-          <div className="benchmark-meta"><span>当前实现</span><span>{gpuCount} GPUs</span><span>耗时可按实测覆盖</span></div>
+          <div className="benchmark-meta"><span>当前实现</span><span>基准配置 {VIDEO_BASELINE_GPU_COUNT} GPUs</span><span>按部署 GPU 数量线性扩展</span><span>耗时可按实测覆盖</span></div>
         </article>
 
         <article className="panel assumptions video-assumptions">
@@ -819,7 +878,7 @@ function VideoCalculator({
             <small>月收入 {money.format(monthlyRevenue)} − 月度成本 {money.format(monthlyOperatingCost)}</small>
           </div>
           <div className="metrics-grid">
-            <MetricCard label="系统每小时产能" value={`${number.format(clipsPerSystemHour)} 条`} hint={`${decimal.format(generationTime)} 秒/条 · ${gpuCount} GPUs`} />
+            <MetricCard label="系统每小时产能" value={`${number.format(clipsPerSystemHour)} 条`} hint={`${decimal.format(generationTime)} 秒/条 @ ${VIDEO_BASELINE_GPU_COUNT} GPUs · 扩展 ${number.format(gpuScale)}×`} />
             <MetricCard label="系统小时收入" value={moneyPrecise.format(revenuePerSystemHour)} hint={`${moneyPrecise.format(sellingPrice)} / 条 × ${acceptanceRate}% 验收率`} accent />
             <MetricCard label="单条售价" value={moneyPrecise.format(sellingPrice)} hint={videoPriceMode === "perSecond" ? `${number.format(videoDuration)} 秒 × ${moneyPrecise.format(pricePerSecond)} / 秒` : "直接输入"} />
             <MetricCard label="月验收视频" value={compact.format(acceptedClipsMonth)} hint={`生成 ${compact.format(generatedClipsMonth)} 条`} />
@@ -841,7 +900,7 @@ function VideoCalculator({
               wide
             />
           </div>
-          <div className="formula-note"><span>Video Gen 计算口径</span><p>按秒定价时，单条售价 = 视频时长 × 每秒单价；也可直接输入单条售价。每小时产能 = 3,600 ÷ 生成耗时；月验收视频 = 每小时产能 × 运行时间 × 利用率 × 验收率。成本与回本口径与 LLM 模式一致。</p></div>
+          <div className="formula-note"><span>Video Gen 计算口径</span><p>按秒定价时，单条售价 = 视频时长 × 每秒单价；也可直接输入单条售价。基准组产能 = 3,600 ÷ 生成耗时；系统产能 = 基准组产能 × 部署 GPU 数量 ÷ {VIDEO_BASELINE_GPU_COUNT}。月验收视频 = 系统产能 × 运行时间 × 利用率 × 验收率。当前按 GPU 数量线性扩展，实际部署可通过覆盖基准耗时反映扩展效率。</p></div>
         </div>
       </aside>
     </section>
