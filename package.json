@@ -25,5 +25,8 @@
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "html-to-image": "^1.11.13"
+  }
 }

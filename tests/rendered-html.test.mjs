@@ -15,6 +15,8 @@ test("exports the AI Factory calculator as static HTML", async () => {
   assert.match(html, /成本结构/);
   assert.match(html, /LIVE ECONOMIC OUTPUT/);
   assert.match(html, /预计月收入/);
+  assert.match(html, /导出 PDF/);
+  assert.match(html, /导出 PNG/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
 
   if (process.env.NEXT_PUBLIC_BASE_PATH === "/tokenomics-calculator") {

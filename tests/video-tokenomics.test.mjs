@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-function calculateVideoRevenue({ duration, pricePerSecond, directPrice }) {
+function calculateVideoRevenue({ duration, pricePerSecond, directPrice, gpuCount = 8 }) {
   const pricePerClip = directPrice ?? duration * pricePerSecond;
-  const clipsPerHour = 3600 / 6.883;
+  const clipsPerHour = 3600 / 6.883 * gpuCount / 8;
   const monthlyClips = clipsPerHour * 730;
   return { pricePerClip, monthlyRevenue: monthlyClips * pricePerClip };
 }
@@ -24,6 +24,15 @@ test("direct price overrides duration-based pricing", () => {
   const result = calculateVideoRevenue({ duration: 5, pricePerSecond: 0.08, directPrice: 1.25 });
   assert.equal(result.pricePerClip.toFixed(2), "1.25");
   assert.equal(Math.round(result.monthlyRevenue), 477_263);
+});
+
+test("Video Gen revenue scales with deployed GPU count", () => {
+  const baseline = calculateVideoRevenue({ duration: 5, pricePerSecond: 0.08, gpuCount: 8 });
+  const scaled = calculateVideoRevenue({ duration: 5, pricePerSecond: 0.08, gpuCount: 128 });
+
+  assert.equal(Math.round(baseline.monthlyRevenue), 152_724);
+  assert.equal(Math.round(scaled.monthlyRevenue), 2_443_586);
+  assert.equal(scaled.monthlyRevenue / baseline.monthlyRevenue, 16);
 });
 
 test("GB200 profile is calibrated below the GB300 ground truth", () => {
