@@ -477,6 +477,17 @@ function Calculator() {
     setCostProfile("custom");
   };
 
+  const enterManualPricing = () => {
+    if (priceMode === "manual") return;
+    setManualCacheMissPrice(selectedModel?.inputPrice ?? weightedPricing?.inputPrice ?? 0);
+    setManualCacheHitPrice(selectedModel?.cacheReadPrice ?? weightedPricing?.inputPrice ?? 0);
+    setManualOutputPrice(weightedPricing?.outputPrice ?? selectedModel?.outputPrice ?? 0);
+    if (weightedPricing?.cacheHitRate != null) {
+      setManualCacheHitRate(Math.min(100, Math.max(0, weightedPricing.cacheHitRate)));
+    }
+    setPriceMode("manual");
+  };
+
   const sharedCostSettings: SharedCostSettings = {
     costProfile,
     costMode,
@@ -520,14 +531,7 @@ function Calculator() {
             <div className="panel-title"><span className="step">01</span><div><h2>市场价格</h2><p>OpenRouter 过去 30 天 Weighted Average</p></div><button className="icon-button" onClick={() => { refreshPrices(); if (selectedModelId) refreshWeightedPricing(selectedModelId); }} disabled={priceLoading || weightedLoading} aria-label="刷新 OpenRouter Weighted Average">{priceLoading || weightedLoading ? "···" : "↻"}</button></div>
             <div className="mode-switch" role="group" aria-label="价格模式">
               <button className={priceMode === "market" ? "active" : ""} onClick={() => setPriceMode("market")}>OpenRouter Weighted Average</button>
-              <button className={priceMode === "manual" ? "active" : ""} onClick={() => {
-                if (manualCacheMissPrice === 0 && manualCacheHitPrice === 0 && manualOutputPrice === 0) {
-                  setManualCacheMissPrice(selectedModel?.inputPrice || weightedPricing?.inputPrice || 0);
-                  setManualCacheHitPrice(selectedModel?.cacheReadPrice ?? weightedPricing?.inputPrice ?? 0);
-                  setManualOutputPrice(selectedModel?.outputPrice || weightedPricing?.outputPrice || 0);
-                }
-                setPriceMode("manual");
-              }}>手动假设售价</button>
+              <button className={priceMode === "manual" ? "active" : ""} onClick={enterManualPricing}>使用当前价格手动调整</button>
             </div>
             <div className="field-group">
               <label>搜索模型<input value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} placeholder="输入模型名称或 slug" /></label>
@@ -538,6 +542,7 @@ function Calculator() {
                 <label>Input Cache Miss<EditableNumberInput min={0} step={0.001} value={manualCacheMissPrice} onChange={setManualCacheMissPrice} /><small>USD / M tokens</small></label>
                 <label>Input Cache Hit<EditableNumberInput min={0} step={0.001} value={manualCacheHitPrice} onChange={setManualCacheHitPrice} /><small>USD / M tokens</small></label>
                 <label>Output<EditableNumberInput min={0} step={0.001} value={manualOutputPrice} onChange={setManualOutputPrice} /><small>USD / M tokens</small></label>
+                <label>Cache Hit Rate<EditableNumberInput min={0} max={100} step="any" placeholder="0.0" value={manualCacheHitRate} onChange={setManualCacheHitRate} /><small>% · 0–100</small></label>
               </div>
             ) : priceError ? <p className="error">{priceError}。这不是 $0 定价；该模型目前无法用于收益计算，请稍后刷新、选择其他模型，或切换到手动假设售价。</p> : weightedLoading || !weightedPricing ? <p className="custom-notice"><span>正在查询</span> OpenRouter Effective Pricing 实时统计…</p> : (
               <div className="price-grid">
@@ -571,7 +576,6 @@ function Calculator() {
           <article className="panel assumptions">
             <div className="panel-title"><span className="step">03</span><div><h2>经营假设</h2><p>拖动参数，结果即时更新</p></div></div>
             <Slider label="输入 Token 占比" value={inputRatio} min={0} max={99} unit="%" onChange={setInputRatio} />
-            {priceMode === "manual" ? <Slider label="自定义 Cache Hit Rate" value={manualCacheHitRate} min={0} max={100} unit="%" onChange={setManualCacheHitRate} /> : null}
             <Slider label="需求利用率" value={demandUtilization} min={0} max={100} unit="%" onChange={setDemandUtilization} />
             <Slider label="每月运行时间" value={hoursPerMonth} min={1} max={744} unit=" h" onChange={setHoursPerMonth} />
           </article>

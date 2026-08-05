@@ -94,7 +94,7 @@ input[readonly] { color:var(--muted); background:#0b0e0b; cursor:default; }
 .price-grid span { font-family:var(--font-geist-mono),monospace; font-size:8px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; }
 .price-grid strong { color:var(--lime); font-family:var(--font-geist-mono),monospace; font-size:18px; letter-spacing:-1px; }
 .price-grid small { font-size:8px; color:#59655b; }
-.manual-price-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:16px; }
+.manual-price-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:16px; }
 .manual-price-grid label { display:grid; gap:6px; text-transform:uppercase; letter-spacing:.7px; }
 .manual-price-grid input { margin-top:0 !important; font-family:var(--font-geist-mono),monospace; font-size:14px; }
 .manual-price-grid small { color:var(--muted); font-size:8px; letter-spacing:0; text-transform:none; }
