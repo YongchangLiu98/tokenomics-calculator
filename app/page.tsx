@@ -107,6 +107,33 @@ function hasWeightedData(data: EffectivePricing | null): data is EffectivePricin
   );
 }
 
+function deriveManualInputPrices({
+  effectiveInputPrice,
+  cacheHitRate,
+  catalogCacheMissPrice,
+  catalogCacheHitPrice,
+}: {
+  effectiveInputPrice: number;
+  cacheHitRate: number;
+  catalogCacheMissPrice?: number;
+  catalogCacheHitPrice?: number | null;
+}) {
+  const rawDiscountRatio = catalogCacheMissPrice && catalogCacheHitPrice != null
+    ? catalogCacheHitPrice / catalogCacheMissPrice
+    : 1;
+  const discountRatio = Number.isFinite(rawDiscountRatio)
+    ? Math.min(1, Math.max(0, rawDiscountRatio))
+    : 1;
+  const hitShare = Math.min(100, Math.max(0, cacheHitRate)) / 100;
+  const weightedFactor = (1 - hitShare) + discountRatio * hitShare;
+  const cacheMissPrice = weightedFactor > 0 ? effectiveInputPrice / weightedFactor : effectiveInputPrice;
+
+  return {
+    cacheMissPrice,
+    cacheHitPrice: cacheMissPrice * discountRatio,
+  };
+}
+
 async function fetchEffectivePricing(modelId: string): Promise<EffectivePricing | null> {
   const url = new URL(`${OPENROUTER_API}/frontend/v1/stats/effective-pricing`);
   url.searchParams.set("permaslug", modelId);
@@ -395,7 +422,7 @@ function Calculator() {
   const [priceUpdated, setPriceUpdated] = useState("");
   const [priceError, setPriceError] = useState("");
 
-  const [inputRatio, setInputRatio] = useState(90);
+  const [inputRatio, setInputRatio] = useState(95);
   const [manualCacheMissPrice, setManualCacheMissPrice] = useState(0);
   const [manualCacheHitPrice, setManualCacheHitPrice] = useState(0);
   const [manualOutputPrice, setManualOutputPrice] = useState(0);
@@ -493,6 +520,13 @@ function Calculator() {
   const breakdownCostPerGpuHour = Object.values(costs).reduce((sum, value) => sum + value, 0);
   const costPerGpuHour = costMode === "override" ? overrideCostPerGpuHour : breakdownCostPerGpuHour;
   const monthlyOperatingCost = costPerGpuHour * gpuCount * hoursPerMonth;
+  const costPerMillionOutputTokens = outputTokensMonth > 0
+    ? monthlyOperatingCost / (outputTokensMonth / 1_000_000)
+    : null;
+  const monthlyInputRevenue = inputTokensMonth * inputPrice / 1_000_000;
+  const breakEvenOutputPrice = outputTokensMonth > 0
+    ? Math.max(0, (monthlyOperatingCost - monthlyInputRevenue) / (outputTokensMonth / 1_000_000))
+    : null;
   const monthlyGrossProfit = monthlyRevenue - monthlyOperatingCost;
   const annualGrossProfit = monthlyGrossProfit * 12;
   const grossMargin = monthlyRevenue > 0 ? monthlyGrossProfit / monthlyRevenue * 100 : 0;
@@ -534,11 +568,22 @@ function Calculator() {
 
   const enterManualPricing = () => {
     if (priceMode === "manual") return;
-    setManualCacheMissPrice(selectedModel?.inputPrice ?? weightedPricing?.inputPrice ?? 0);
-    setManualCacheHitPrice(selectedModel?.cacheReadPrice ?? weightedPricing?.inputPrice ?? 0);
-    setManualOutputPrice(weightedPricing?.outputPrice ?? selectedModel?.outputPrice ?? 0);
-    if (weightedPricing?.cacheHitRate != null) {
-      setManualCacheHitRate(Math.min(100, Math.max(0, weightedPricing.cacheHitRate)));
+    if (weightedPricing) {
+      const nextCacheHitRate = weightedPricing.cacheHitRate ?? manualCacheHitRate;
+      const manualInputPrices = deriveManualInputPrices({
+        effectiveInputPrice: weightedPricing.inputPrice,
+        cacheHitRate: nextCacheHitRate,
+        catalogCacheMissPrice: selectedModel?.inputPrice,
+        catalogCacheHitPrice: selectedModel?.cacheReadPrice,
+      });
+      setManualCacheMissPrice(manualInputPrices.cacheMissPrice);
+      setManualCacheHitPrice(manualInputPrices.cacheHitPrice);
+      setManualOutputPrice(weightedPricing.outputPrice);
+      setManualCacheHitRate(Math.min(100, Math.max(0, nextCacheHitRate)));
+    } else {
+      setManualCacheMissPrice(selectedModel?.inputPrice ?? 0);
+      setManualCacheHitPrice(selectedModel?.cacheReadPrice ?? selectedModel?.inputPrice ?? 0);
+      setManualOutputPrice(selectedModel?.outputPrice ?? 0);
     }
     setPriceMode("manual");
   };
@@ -592,14 +637,15 @@ function Calculator() {
               <label>搜索模型<input value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} placeholder="输入模型名称或 slug" /></label>
               <label>OpenRouter 模型<select value={selectedModelId} onChange={(event) => setSelectedModelId(event.target.value)}>{filteredModels.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.id}</option>)}</select></label>
             </div>
-            {priceMode === "manual" ? (
+            {priceMode === "manual" ? <>
               <div className="manual-price-grid">
                 <label>Input Cache Miss<EditableNumberInput min={0} step={0.001} value={manualCacheMissPrice} onChange={setManualCacheMissPrice} /><small>USD / M tokens</small></label>
                 <label>Input Cache Hit<EditableNumberInput min={0} step={0.001} value={manualCacheHitPrice} onChange={setManualCacheHitPrice} /><small>USD / M tokens</small></label>
                 <label>Output<EditableNumberInput min={0} step={0.001} value={manualOutputPrice} onChange={setManualOutputPrice} /><small>USD / M tokens</small></label>
                 <label>Cache Hit Rate<EditableNumberInput min={0} max={100} step="any" placeholder="0.0" value={manualCacheHitRate} onChange={setManualCacheHitRate} /><small>% · 0–100</small></label>
               </div>
-            ) : priceError ? <p className="error">{priceError}。这不是 $0 定价；该模型目前无法用于收益计算，请稍后刷新、选择其他模型，或切换到手动假设售价。</p> : weightedLoading || !weightedPricing ? <p className="custom-notice"><span>正在查询</span> OpenRouter Effective Pricing 实时统计…</p> : (
+              <p className="custom-notice"><span>无损切换</span>初始 Cache Miss / Hit 按目录缓存折扣比例反推，确保有效输入价、收入与回本周期和切换前一致。</p>
+            </> : priceError ? <p className="error">{priceError}。这不是 $0 定价；该模型目前无法用于收益计算，请稍后刷新、选择其他模型，或切换到手动假设售价。</p> : weightedLoading || !weightedPricing ? <p className="custom-notice"><span>正在查询</span> OpenRouter Effective Pricing 实时统计…</p> : (
               <div className="price-grid">
                 <div><span>Weighted Avg 输入</span><strong>${inputPrice.toFixed(3)}</strong><small>/ M tokens</small></div>
                 <div><span>Weighted Avg 输出</span><strong>${outputPrice.toFixed(3)}</strong><small>/ M tokens</small></div>
@@ -676,9 +722,11 @@ function Calculator() {
             </div>
             <div className="metrics-grid profit-grid">
               <MetricCard label="月度现金支出" value={money.format(monthlyOperatingCost)} hint={`${gpuCount} GPUs × ${number.format(hoursPerMonth)} h`} />
+              <MetricCard label="每百万输出 Token 成本" value={costPerMillionOutputTokens === null ? "—" : `$${costPerMillionOutputTokens.toFixed(2)}`} hint="月度现金支出 ÷ 月输出 Token" accent={costPerMillionOutputTokens !== null} />
               <MetricCard label="利润 / GPU·小时" value={hasWeightedPricing ? `$${profitPerGpuHour.toFixed(2)}` : "—"} hint={hasWeightedPricing ? `年化利润 ${money.format(annualGrossProfit)}` : "等待有效价格"} />
               <MetricCard label="成本覆盖时间" value={hasWeightedPricing && costCoverageMinutes !== null ? `${costCoverageMinutes.toFixed(1)} 分钟` : "—"} hint={breakEvenUtilization === null ? "等待有效价格和吞吐量" : breakEvenUtilization <= 100 ? `满载销售口径 · 盈亏平衡利用率 ${breakEvenUtilization.toFixed(1)}%` : `需要 ${breakEvenUtilization.toFixed(1)}% 利用率，当前配置无法覆盖`} accent={breakEvenUtilization !== null && breakEvenUtilization <= 100} />
               <MetricCard label="收入 / 成本倍数" value={hasWeightedPricing && revenueCostMultiple !== null ? `${revenueCostMultiple.toFixed(2)}×` : "—"} hint="当前需求利用率下的 GPU 小时收入 / 成本" accent={revenueCostMultiple !== null && revenueCostMultiple >= 1} />
+              <MetricCard label="Output 保本售价" value={!hasWeightedPricing || breakEvenOutputPrice === null ? "—" : `$${breakEvenOutputPrice.toFixed(2)} / M`} hint={breakEvenOutputPrice === null ? "等待有效输出" : breakEvenOutputPrice === 0 ? "Input 收入已经覆盖全部成本" : "实际 Output 售价低于此价格则亏损"} accent={breakEvenOutputPrice !== null && outputPrice >= breakEvenOutputPrice} />
               <MetricCard
                 label="回本周期"
                 value={!hasWeightedPricing ? "—" : costMode === "override" ? "需分项成本" : paybackMonths === null ? "无法回本" : paybackMonths < 0.1 ? "< 0.1 个月" : `${paybackMonths.toFixed(1)} 个月`}
@@ -693,7 +741,7 @@ function Calculator() {
                 wide
               />
             </div>
-            <div className="formula-note"><span>计算口径</span><p>推理吞吐量视为输出 Token 生成速度。月输出 Token 固定由吞吐量决定；月输入 Token = 月输出 Token × 输入占比 ÷ 输出占比。回本周期使用基础设施小时成本与设备报废周期反推隐含设备投资，月度回本现金流不再重复扣除该折旧项。</p></div>
+            <div className="formula-note"><span>计算口径</span><p>推理吞吐量视为输出 Token 生成速度。月输出 Token 固定由吞吐量决定；月输入 Token = 月输出 Token × 输入占比 ÷ 输出占比。每百万输出 Token 成本 = 月度现金支出 ÷ 月输出 Token（百万）。Output 保本售价 =（月度成本 − Input 收入）÷ 月输出 Token（百万），最低为 $0。回本周期使用基础设施小时成本与设备报废周期用于反推隐含设备投资，月度回本现金流不再重复扣除该折旧项。</p></div>
           </div>
         </aside>
       </section>
